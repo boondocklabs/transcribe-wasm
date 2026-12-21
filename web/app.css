@@ -14,6 +14,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:
 header{background:#fff;border-bottom:1px solid var(--border)}
 .bar,.title,.row,.readout,.meta{justify-content:space-between}
 .bar{max-width:1152px;margin:auto;height:74px;padding:0 5%}
+.brand small{display:block;margin-top:2px;font-size:12px;letter-spacing:0;font-weight:500;color:#625f74}
 .brand{gap:10px;font-size:22px;letter-spacing:-.9px;font-weight:700}
 .brand svg{color:var(--purple);width:32px;height:32px;stroke-width:3.6}
 #settings{font-size:13px;color:#4c4a5e;gap:10px;border:1px solid var(--border);padding:9px 13px}
