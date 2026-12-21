@@ -77,8 +77,12 @@ pre-roll** before activation, bounded by the previous segment's end.
 A pause of 1 second closes the utterance, retaining 240 ms of trailing
 audio. Choose a pause of 0.6, 1, 1.5 or 2 seconds in settings.
 
-Continuous speech is split at the model's 35-second input limit, which
-can cut a word. Segments are decoded in order.
+Continuous speech normally splits at the model's 35-second input limit.
+On iOS WebGPU, longer segments can cause the browser to lose the GPU
+device. The demo limits those segments to 10 seconds and looks for a quiet
+point in the last two seconds to reduce mid-word cuts. Segments are decoded
+in order. If WebGPU disconnects, the demo keeps completed text, drops
+pending speech and reloads the model with the microphone muted.
 
 For custom integrations, instantiate `new VoiceDetector()` from the
 initialized WASM module. Call `predict(frame)` on consecutive normalized

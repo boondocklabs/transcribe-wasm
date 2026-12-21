@@ -183,7 +183,7 @@ impl SpeechWorker {
                 language: get(data, "language").as_string(),
                 clean: get(data, "clean").as_bool(),
                 detector: VoiceDetector::new(),
-                audio: Segmenter::default(),
+                audio: Segmenter::new(get(data, "iosGpu").as_bool().unwrap_or(false)),
                 queue: VecDeque::new(),
                 finished: false,
             });
@@ -251,6 +251,19 @@ impl SpeechWorker {
             let end = segment.start + segment.pcm.len();
             let result = self.decode(&segment.pcm, language, clean).await;
             self.busy.set(false);
+            if let Err(e) = &result {
+                let reason = message(e.clone()).to_ascii_lowercase();
+                if reason.contains("device is poisoned")
+                    || reason.contains("device lost")
+                    || reason.contains("device was lost")
+                {
+                    // The runtime cannot reuse a destroyed device. Stop before
+                    // the next queued decode attempts to create bind groups.
+                    self.stream.take();
+                    send(json!({"deviceLost":true}));
+                    return;
+                }
+            }
             if self.stream.borrow().as_ref().is_some_and(|s| s.id == id) {
                 let mut event = result.unwrap_or_else(|e| json!({"error":message(e)}));
                 event["id"] = json!(id);

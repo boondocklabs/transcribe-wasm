@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 
 const PRE_ROLL: usize = 400 * 16;
 const TAIL: usize = 240 * 16;
+const IOS_LIMIT: usize = 10 * 16000;
 const LIMIT: usize = 35 * 16000 / 256 * 256;
 
 pub struct Segment {
@@ -23,9 +24,39 @@ pub struct Segmenter {
     last_end: usize,
     speaking: bool,
     active: bool,
+    ios_gpu: bool,
 }
 
 impl Segmenter {
+    pub fn new(ios_gpu: bool) -> Self {
+        Self {
+            ios_gpu,
+            ..Self::default()
+        }
+    }
+
+    // Prefer a quiet word boundary in the last two seconds. Retain the
+    // entire suffix, even when it's longer than the normal pre-roll.
+    fn split_ios(&mut self) -> Option<Segment> {
+        const WINDOW: usize = 1024;
+        let mut best = f32::INFINITY;
+        let mut cut = IOS_LIMIT;
+        for end in (IOS_LIMIT - 2 * 16000..=IOS_LIMIT).step_by(256) {
+            let power = self
+                .buffer
+                .range(end - WINDOW..end)
+                .map(|x| x * x)
+                .sum::<f32>();
+            if power <= best {
+                best = power;
+                cut = end - WINDOW / 2;
+            }
+        }
+        let segment = self.emit(self.cursor - self.buffer.len() + cut);
+        self.active = true;
+        segment
+    }
+
     pub fn push(&mut self, frame: &[f32], speaking: bool, quiet_ms: u32, pause_ms: u32) -> Update {
         let start = if self.active {
             self.cursor
@@ -42,6 +73,14 @@ impl Segmenter {
             // A final short frame is padded only for prediction.
             let trim = (quiet_ms as usize * 16 - TAIL).saturating_sub(256 - frame.len());
             self.emit(self.cursor.saturating_sub(trim))
+        } else if self.active && self.ios_gpu && self.buffer.len() >= IOS_LIMIT {
+            // If speech has already stopped, don't carry silence alone
+            // into another decode when the pause timer expires.
+            if quiet_ms > 0 {
+                self.emit(self.cursor)
+            } else {
+                self.split_ios()
+            }
         } else if self.active && self.buffer.len() >= LIMIT {
             self.emit(self.cursor)
         } else {
@@ -112,6 +151,47 @@ mod tests {
         assert_eq!(next.start, 105 * 256);
         assert_eq!(next.pcm.len(), 24 * 256 + 128);
         assert_eq!(next.pcm.last(), Some(&129.));
+    }
+
+    #[test]
+    fn ios_gpu_prefers_quiet_cut_and_preserves_all_samples() {
+        let mut s = Segmenter::new(true);
+        let mut output = Vec::new();
+        let mut input = vec![0.5; IOS_LIMIT * 3];
+        let quiet = 560 * 256;
+        input[quiet..quiet + 1024].fill(0.);
+        for frame in input.chunks_exact(256) {
+            if let Some(part) = s.push(frame, true, 0, 1000).segment {
+                if output.is_empty() {
+                    assert_eq!(part.pcm.len(), quiet + 512);
+                }
+                assert_eq!(part.start, output.len());
+                assert!(part.pcm.len() <= IOS_LIMIT);
+                output.extend(part.pcm);
+            }
+        }
+        let last = s.finish().unwrap();
+        assert_eq!(last.start, output.len());
+        assert!(last.pcm.len() <= IOS_LIMIT);
+        output.extend(last.pcm);
+        assert_eq!(output, input);
+    }
+
+    #[test]
+    fn ios_gpu_pause_at_limit_does_not_emit_silence() {
+        let mut s = Segmenter::new(true);
+        for _ in 1..IOS_LIMIT / 256 {
+            assert!(s.push(&[1.; 256], true, 0, 1000).segment.is_none());
+        }
+        assert_eq!(
+            s.push(&[0.; 256], true, 16, 1000)
+                .segment
+                .unwrap()
+                .pcm
+                .len(),
+            IOS_LIMIT
+        );
+        assert!(s.finish().is_none());
     }
 
     #[test]

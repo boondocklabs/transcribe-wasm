@@ -262,6 +262,20 @@ impl App {
     }
 
     fn message(&mut self, data: Value) {
+        if data["deviceLost"] == true {
+            self.id += 1;
+            self.mic.take();
+            self.reload_after_finish = false;
+            self.auto_start = false;
+            label("elapsed", "");
+            self.load();
+            if self.phase == Phase::Loading {
+                warn(
+                    "WebGPU disconnected. Pending speech was lost. Unmute after the model reloads to continue.",
+                );
+            }
+            return;
+        }
         if data["initialized"] == true {
             self.loading.initialized = true;
             self.send_when_ready();
@@ -373,7 +387,7 @@ impl App {
     fn configure_stream(&mut self, action: &str) {
         let code = select("language").value();
         let lang = (!code.is_empty()).then_some(code);
-        self.post(json!({"vadAction":action,"id":self.id,"language":lang,"clean":self.clean,"pauseMs":self.pause}));
+        self.post(json!({"vadAction":action,"id":self.id,"language":lang,"clean":self.clean,"pauseMs":self.pause,"iosGpu":self.gpu && mic::is_ios()}));
     }
 
     fn open(&mut self) {
