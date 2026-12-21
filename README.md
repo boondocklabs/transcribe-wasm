@@ -1,15 +1,20 @@
 # transcribe-wasm
 
-Local Cohere Transcribe 2 Nano speech recognition in a browser.
+**Live demo** · <https://boondocklabs.github.io/transcribe-wasm/>
+
+Run [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)
+locally in your browser. The demo downloads the [Q4_K GGUF](https://github.com/boondocklabs/transcribe-wasm/releases/tag/model-q4-k-v1)
+(257 MiB) and runs inference on your device.
+
 Cargo fetches [burn-gguf](https://github.com/boondocklabs/burn-gguf) and its
 vendored Burn and CubeCL patches from the same commit on `main`. The root
 `Cargo.lock` pins that commit. No sibling checkout is required. To update
 the pinned revision, run `cargo update -p burn-gguf` and rebuild
 with `trunk build`.
 
-## Run the live demo
+## Run locally
 
-Run `trunk serve` in this directory and open [burn-gguf Transcribe 2 Nano demo](http://127.0.0.1:4173/)
+Run `trunk serve` in this directory and open the URL printed by Trunk
 in Chrome. The server binds only to the loopback interface. It serves the
 built package and reads `models/nano-q4_k.gguf` by default. Set `NANO_MODEL`
 to an alternate absolute path or choose a GGUF in the settings menu.
@@ -86,7 +91,17 @@ It owns the model, detector and inference queue. `src/segment.rs` maintains
 the pre-roll buffer and cuts utterances. Both release profiles optimize
 for binary size with LTO and stripped symbols.
 
-Serve the contents of `dist/` from the root of an HTTPS or localhost site.
+## GitHub Pages
+
+Pushes to `main` and manual runs on `main` build and deploy the demo.
+GitHub Actions tests segmentation, builds with `trunk build --release --public-url ./`,
+and verifies the model release against its pinned SHA-256 before publishing
+`dist/` through GitHub Pages. The model is quantized from the Apache-2.0
+Cohere checkpoint linked above.
+
+## Hosting and worker API
+
+Serve `dist/` over HTTPS or localhost. For a subdirectory, build with `--public-url ./`.
 Serve WASM as `application/wasm`. For direct worker use, pass two browser
 File objects named `modelFile` and `wavFile`.
 

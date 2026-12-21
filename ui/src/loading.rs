@@ -88,7 +88,7 @@ pub fn start(worker: &Worker, file: Option<&File>) -> Result<(), JsValue> {
     } else {
         label("stage", "Loading Q4_K model");
         let request = XmlHttpRequest::new()?;
-        request.open_with_async("GET", "/model.gguf", true)?;
+        request.open_with_async("GET", "./model.gguf", true)?;
         request.set_response_type(XmlHttpRequestResponseType::Arraybuffer);
         watch(&request, worker, |target| {
             let request = target.unchecked_into::<XmlHttpRequest>();
