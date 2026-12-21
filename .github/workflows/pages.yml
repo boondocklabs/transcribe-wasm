@@ -20,6 +20,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # A long conversion may finish after a newer app push.
+          ref: main
       - name: Install Rust WASM target and Trunk
         run: |
           rustup target add wasm32-unknown-unknown
@@ -45,15 +47,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(gh release list --exclude-drafts --json tagName --jq '[.[] | .tagName | select(startswith("nano-models-"))][0] // empty')
-          if [[ -n "$tag" ]]; then
-            gh release download "$tag" --pattern 'nano-*.gguf' --pattern SHA256SUMS --dir dist
-            (cd dist && sha256sum -c SHA256SUMS)
-            mv dist/nano-q4_k.gguf dist/model.gguf
-            sed -i 's/nano-q4_k.gguf/model.gguf/' dist/SHA256SUMS
-          else
-            gh release download model-q4-k-v1 --pattern nano-q4_k.gguf --output dist/model.gguf
-            echo '5cee1ace60801a8a15f8a73a82f9a33b48453b506893abad4ec65099fdbbbf75  dist/model.gguf' | sha256sum -c -
-          fi
+          test -n "$tag"
+          gh release download "$tag" --pattern 'nano-*.gguf' --pattern SHA256SUMS --dir dist
+          (cd dist && sha256sum -c SHA256SUMS)
+          mv dist/nano-q4_k.gguf dist/model.gguf
+          sed -i 's/nano-q4_k.gguf/model.gguf/' dist/SHA256SUMS
           cp LICENSE dist/LICENSE.txt
       - uses: actions/upload-pages-artifact@v5
         with:
