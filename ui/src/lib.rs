@@ -1,8 +1,10 @@
 //! The UI and microphone share one small WASM instance. Model state stays in
 //! a separate module worker so CPU inference cannot block DOM events.
+mod cache;
 mod controls;
 mod loading;
 mod mic;
+mod resample;
 mod wave;
 
 use js_sys::{JSON, Reflect};
@@ -256,9 +258,7 @@ impl App {
         });
         self.loading = Default::default();
         self.worker = Some(worker.clone());
-        if let Err(e) = loading::start(&mut self.loading, &worker, &self.model) {
-            self.fail(&error_message(&e));
-        }
+        loading::start(&worker, &self.model);
     }
 
     fn message(&mut self, data: Value) {

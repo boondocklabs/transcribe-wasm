@@ -266,6 +266,32 @@ impl SpeechWorker {
         language: Option<String>,
         clean: Option<bool>,
     ) -> Result<Value, JsValue> {
+        let result = self.decode_once(pcm, language.clone(), clean).await?;
+        if !result["text"]
+            .as_str()
+            .is_some_and(crate::repetition::stuck)
+        {
+            return Ok(result);
+        }
+        // Retry once with a different prompt, retaining the selected language.
+        let retry = self
+            .decode_once(pcm, language, Some(!clean.unwrap_or(false)))
+            .await?;
+        if retry["text"]
+            .as_str()
+            .is_none_or(|s| s.trim().is_empty() || crate::repetition::stuck(s))
+        {
+            return Err(JsError::new("Repeated decoder output. Try choosing the spoken language or switching processing backends.").into());
+        }
+        Ok(retry)
+    }
+
+    async fn decode_once(
+        &self,
+        pcm: &[f32],
+        language: Option<String>,
+        clean: Option<bool>,
+    ) -> Result<Value, JsValue> {
         let model = self.model()?;
         match model.transcribe_timed(pcm, language.clone(), clean).await {
             Ok(text) => Ok(serde_json::from_str(&text).map_err(crate::error)?),

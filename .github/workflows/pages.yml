@@ -36,22 +36,26 @@ jobs:
             target
             ui/target
           key: wasm-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'ui/Cargo.lock') }}
-      - name: Test speech segmentation
+      - name: Test audio conversion, speech segmentation and repetition detection
         run: |
           rustc --edition 2024 --test src/segment.rs -o "$RUNNER_TEMP/segment-tests"
           "$RUNNER_TEMP/segment-tests"
-      - name: Build demo
-        run: trunk build --release --public-url ./
+          rustc --edition 2024 --test ui/src/resample.rs -o "$RUNNER_TEMP/resample-tests"
+          "$RUNNER_TEMP/resample-tests"
+          rustc --edition 2024 --test src/repetition.rs -o "$RUNNER_TEMP/repetition-tests"
+          "$RUNNER_TEMP/repetition-tests"
       - name: Include verified Nano weights and license
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(gh release list --exclude-drafts --json tagName --jq '[.[] | .tagName | select(startswith("nano-models-"))][0] // empty')
           test -n "$tag"
-          gh release download "$tag" --pattern 'nano-*.gguf' --pattern SHA256SUMS --dir dist
-          (cd dist && sha256sum -c SHA256SUMS)
-          mv dist/nano-q4_k.gguf dist/model.gguf
-          sed -i 's/nano-q4_k.gguf/model.gguf/' dist/SHA256SUMS
+          gh release download "$tag" --pattern 'nano-*.gguf' --pattern SHA256SUMS --dir models
+          (cd models && sha256sum -c SHA256SUMS)
+      - name: Build demo with versioned model metadata
+        run: |
+          trunk build --release --public-url ./
+          sed 's/nano-q4_k.gguf/model.gguf/' models/SHA256SUMS > dist/SHA256SUMS
           cp LICENSE dist/LICENSE.txt
       - uses: actions/upload-pages-artifact@v5
         with:

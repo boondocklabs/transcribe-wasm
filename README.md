@@ -14,6 +14,16 @@ vendored Burn and CubeCL patches from the same commit on `main`. The root
 the pinned revision, run `cargo update -p burn-gguf` and rebuild
 with `trunk build`.
 
+## Browser model cache
+
+The Rust loader checks Cache Storage for the selected model before making a
+request. Each hosted model has one entry, versioned by the SHA-256 embedded
+in the page at build time. The loader checks the model size and GGUF header.
+Settings shows whether the model was cached. **Clear models** removes both
+entries without interrupting the running model. If storage is unavailable,
+full or evicted, the loader can still download the model. Local file selections,
+mic audio and transcripts never enter this cache.
+
 ## Run locally
 
 Run `trunk serve` in this directory and open the URL printed by Trunk
@@ -39,6 +49,11 @@ to reopen the mic when ready. While muted you can edit or clear the transcript. 
 download save plain text. The browser buffers pre-roll and pending speech
 for inference and retains waveform peaks, timings and text. No full audio
 recording is saved.
+
+On iOS, the app uses the native audio context rate and resamples to 16 kHz
+in Rust. If the decoder produces a long sequence of a single character or
+punctuation, the worker retries once with the other clean/verbatim setting.
+A second failed result shows a warning and skips that segment.
 
 ## CTC word timestamps
 

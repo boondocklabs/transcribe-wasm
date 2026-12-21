@@ -6,6 +6,8 @@ use burn_gguf::{
 };
 use wasm_bindgen::prelude::*;
 
+#[cfg(target_arch = "wasm32")]
+mod repetition;
 mod segment;
 mod vad;
 #[cfg(target_arch = "wasm32")]

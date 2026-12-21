@@ -14,6 +14,7 @@ wasm-bindgen = "=0.2.129"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
     "Document", "Element", "HtmlElement", "Event", "EventTarget", "FileReader", "ProgressEvent",
+    "Cache", "CacheStorage", "Response", "Headers",
     "XmlHttpRequest", "XmlHttpRequestResponseType",
     "WorkerOptions", "WorkerType", "ErrorEvent", "File", "FileList", "Performance",
     "HtmlSelectElement", "HtmlDialogElement", "HtmlTextAreaElement", "HtmlInputElement",

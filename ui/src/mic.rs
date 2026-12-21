@@ -38,6 +38,7 @@ async fn register_microphone(context: &AudioContext) -> Result<(), JsValue> {
 struct Frames {
     id: u32,
     worker: Worker,
+    resampler: crate::resample::Resampler,
     samples: [f32; FRAME],
     used: usize,
 }
@@ -45,10 +46,19 @@ struct Frames {
 impl Frames {
     fn push(&mut self, input: &[f32]) -> Result<(), JsValue> {
         for &sample in input {
-            self.samples[self.used] = sample.clamp(-1., 1.);
-            self.used += 1;
-            if self.used == FRAME {
-                self.flush()?;
+            // A Web Audio context runs at 8 kHz or higher.
+            let mut converted = [0.; 2];
+            let mut count = 0;
+            self.resampler.push(sample, |v| {
+                converted[count] = v;
+                count += 1;
+            });
+            for &v in &converted[..count] {
+                self.samples[self.used] = v.clamp(-1., 1.);
+                self.used += 1;
+                if self.used == FRAME {
+                    self.flush()?;
+                }
             }
         }
         Ok(())
@@ -105,7 +115,10 @@ pub fn request() -> Result<Request, JsValue> {
         );
     }
     let options = AudioContextOptions::new();
-    options.set_sample_rate(16000.);
+    // Keep iOS capture at the device rate and resample the actual graph output.
+    if !is_ios() {
+        options.set_sample_rate(16000.);
+    }
     let context = CaptureContext(AudioContext::new_with_context_options(&options)?);
     let constraints = MediaStreamConstraints::new();
     constraints.set_audio_bool(true);
@@ -210,9 +223,14 @@ impl Microphone {
         let node = AudioWorkletNode::new_with_options(&context, "microphone", &options)?;
         let port = node.port()?;
         let source = context.create_media_stream_source(&input.stream)?;
+        let rate = context.sample_rate().round() as u32;
+        if rate < 8000 {
+            return Err(JsError::new("Unsupported microphone sample rate.").into());
+        }
         let frames = Rc::new(RefCell::new(Frames {
             id,
             worker,
+            resampler: crate::resample::Resampler::new(rate),
             samples: [0.; FRAME],
             used: 0,
         }));

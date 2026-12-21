@@ -65,6 +65,7 @@ pub fn install() {
             }
         });
     });
+    click("clearCache", || spawn_local(cache::clear()));
     click("settings", || {
         with(|app| {
             select("source").set_value(app.model.name());

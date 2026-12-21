@@ -1,10 +1,11 @@
 //! Read the GGUF and start the inference worker in parallel. Browser-native
 //! progress events keep the model out of the UI's WASM heap.
-use super::{App, Model, el, error_message, label, listen, with};
-use js_sys::{Array, ArrayBuffer, Object, Reflect};
+use super::{App, Model, cache::Hosted, el, error_message, label, with};
+use js_sys::{Array, ArrayBuffer, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
-    EventTarget, FileReader, ProgressEvent, Worker, XmlHttpRequest, XmlHttpRequestResponseType,
+    Blob, FileReader, ProgressEvent, Worker, XmlHttpRequest, XmlHttpRequestResponseType,
 };
 
 #[derive(Default)]
@@ -63,44 +64,138 @@ fn progress(loaded: f64, total: Option<f64>) {
     }
 }
 
-fn watch(
-    target: &EventTarget,
-    worker: &Worker,
-    read: impl Fn(EventTarget) -> Result<JsValue, JsValue> + 'static,
-) {
-    // A failed worker may have been replaced while its file was still loading.
-    let owner = worker.clone();
-    listen(target, "progress", move |event| {
-        if with(|app| app.worker.as_ref() != Some(&owner)) {
+fn current(worker: &Worker) -> bool {
+    with(|app| app.worker.as_ref() == Some(worker))
+}
+
+fn track(worker: &Worker, stage: String) -> Closure<dyn FnMut(ProgressEvent)> {
+    let worker = worker.clone();
+    Closure::new(move |event: ProgressEvent| {
+        if !current(&worker) || event.loaded() == 0. {
             return;
         }
-        let event: ProgressEvent = event.unchecked_into();
-        if event.loaded() == 0. {
-            return;
-        }
-        with(|app| {
-            if app.loading.waiting.take().is_some() {
-                label("stage", &format!("Downloading {}", app.model.name()));
-            }
-        });
+        with(|app| app.loading.waiting = None);
+        label("stage", &stage);
         progress(
             event.loaded(),
             event.length_computable().then(|| event.total()),
         );
-    });
-    let owner = worker.clone();
-    listen(target, "loadend", move |event| {
+    })
+}
+
+async fn read_blob(worker: &Worker, blob: &Blob, stage: &str) -> Result<ArrayBuffer, JsValue> {
+    let reader = FileReader::new()?;
+    let callback = track(worker, stage.to_owned());
+    reader.set_onprogress(Some(callback.as_ref().unchecked_ref()));
+    let done = Promise::new(&mut |resolve, _| reader.set_onloadend(Some(&resolve)));
+    reader.read_as_array_buffer(blob)?;
+    JsFuture::from(done).await?;
+    reader.set_onprogress(None);
+    reader.set_onloadend(None);
+    reader.result()?.dyn_into()
+}
+
+async fn hosted(worker: &Worker, model: Hosted) -> Result<ArrayBuffer, JsValue> {
+    let name = model.name;
+    if let Ok(blob) = model.read().await {
+        if !current(worker) {
+            return Err(JsValue::UNDEFINED);
+        }
+        let stage = format!("Reading cached {name}");
+        label("stage", &stage);
+        if let Ok(bytes) = read_blob(worker, &blob, &stage).await
+            && is_gguf(&bytes)
+        {
+            label("cacheStatus", &format!("{name} loaded from cache"));
+            return Ok(bytes);
+        }
+    }
+    if !current(worker) {
+        return Err(JsValue::UNDEFINED);
+    }
+    progress(0., None);
+    label("stage", &format!("Requesting {name} model…"));
+    with(|app| app.loading.waiting = WaitTimer::start().ok());
+    let request = XmlHttpRequest::new()?;
+    request.open_with_async("GET", &model.url(), true)?;
+    request.set_response_type(XmlHttpRequestResponseType::Blob);
+    let callback = track(worker, format!("Downloading {name}"));
+    request.set_onprogress(Some(callback.as_ref().unchecked_ref()));
+    let done = Promise::new(&mut |resolve, _| request.set_onloadend(Some(&resolve)));
+    request.send()?;
+    JsFuture::from(done).await?;
+    request.set_onprogress(None);
+    request.set_onloadend(None);
+    if !current(worker) {
+        return Err(JsValue::UNDEFINED);
+    }
+    with(|app| app.loading.waiting = None);
+    if request.status()? != 200 {
+        return Err(JsError::new(&format!("{name} model unavailable.")).into());
+    }
+    let blob = request.response()?.dyn_into::<Blob>()?;
+    if !model.valid_size(&blob) {
+        return Err(JsError::new("Incomplete model download. Please retry.").into());
+    }
+    label("stage", "Reading downloaded weights…");
+    let bytes = JsFuture::from(blob.array_buffer())
+        .await?
+        .dyn_into::<ArrayBuffer>()?;
+    if !is_gguf(&bytes) {
+        return Err(JsError::new("Invalid GGUF download.").into());
+    }
+    // Put the existing Blob into Cache Storage. Never fetch a second copy.
+    label("stage", "Saving model on this device…");
+    let saved = model.save(&blob).await.is_ok();
+    if current(worker) {
+        label(
+            "cacheStatus",
+            &if saved {
+                format!("{name} cached")
+            } else {
+                "Using model without cache".into()
+            },
+        );
+    }
+    Ok(bytes)
+}
+
+fn is_gguf(buffer: &ArrayBuffer) -> bool {
+    buffer.byte_length() >= 24
+        && Uint8Array::new_with_byte_offset_and_length(buffer, 0, 4).to_vec() == b"GGUF"
+}
+
+enum Source {
+    Local(web_sys::File),
+    Hosted(Hosted),
+}
+
+pub fn start(worker: &Worker, model: &Model) {
+    let worker = worker.clone();
+    let source = match model {
+        Model::Local(file) => {
+            progress(0., Some(file.size()));
+            label("stage", "Reading local GGUF");
+            label("cacheStatus", "Local file · not cached");
+            Source::Local(file.clone())
+        }
+        _ => {
+            progress(0., None);
+            label("stage", "Checking model cache…");
+            Source::Hosted(Hosted::new(model))
+        }
+    };
+    spawn_local(async move {
+        let result = match source {
+            Source::Hosted(model) => hosted(&worker, model).await,
+            Source::Local(file) => read_blob(&worker, &file, "Reading local GGUF").await,
+        };
         with(|app| {
-            if app.worker.as_ref() != Some(&owner) {
+            if app.worker.as_ref() != Some(&worker) {
                 return;
             }
-            app.loading.waiting = None;
-            match read(event.target().unwrap_throw()) {
-                Ok(value) if value.is_instance_of::<ArrayBuffer>() => {
-                    let buffer: ArrayBuffer = value.unchecked_into();
-                    if buffer.byte_length() == 0 {
-                        return app.fail("The GGUF file is empty.");
-                    }
+            match result {
+                Ok(buffer) if buffer.byte_length() > 0 => {
                     label("amount", &mib(buffer.byte_length() as f64));
                     label("percent", "");
                     label("stage", "Starting inference worker…");
@@ -108,44 +203,11 @@ fn watch(
                     app.loading.bytes = Some(buffer);
                     app.send_when_ready();
                 }
-                Ok(_) => app.fail("Unable to read the GGUF file."),
+                Ok(_) => app.fail("The GGUF file is empty."),
                 Err(e) => app.fail(&error_message(&e)),
             }
         });
     });
-}
-
-pub fn start(loading: &mut Loading, worker: &Worker, model: &Model) -> Result<(), JsValue> {
-    if let Model::Local(file) = model {
-        progress(0., Some(file.size()));
-        label("stage", "Reading local GGUF");
-        let reader = FileReader::new()?;
-        watch(&reader, worker, |target| {
-            target.unchecked_into::<FileReader>().result()
-        });
-        reader.read_as_array_buffer(file)
-    } else {
-        progress(0., None);
-        let name = model.name();
-        label("stage", &format!("Requesting {name} model…"));
-        loading.waiting = WaitTimer::start().ok();
-        let url = if matches!(model, Model::Q8) {
-            "./nano-q8_0.gguf"
-        } else {
-            "./model.gguf"
-        };
-        let request = XmlHttpRequest::new()?;
-        request.open_with_async("GET", url, true)?;
-        request.set_response_type(XmlHttpRequestResponseType::Arraybuffer);
-        watch(&request, worker, move |target| {
-            let request = target.unchecked_into::<XmlHttpRequest>();
-            if !(200..300).contains(&request.status()?) {
-                return Err(JsError::new(&format!("{name} model unavailable.")).into());
-            }
-            request.response()
-        });
-        request.send()
-    }
 }
 
 impl App {
