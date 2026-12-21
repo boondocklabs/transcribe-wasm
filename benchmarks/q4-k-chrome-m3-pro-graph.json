@@ -1,0 +1,98 @@
+{
+  "browser": "Chrome 159.0.8154.110 headless, fresh profile",
+  "os": "macOS 27.2.1",
+  "chip": "Apple M3 Pro",
+  "burn_gguf": "621511a",
+  "backend": "WebGPU",
+  "adapter": {
+    "vendor": "apple",
+    "architecture": "metal-3",
+    "description": "",
+    "isFallbackAdapter": false,
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"
+  },
+  "model": {
+    "file": "nano-time-q4.gguf",
+    "bytes": 269035232,
+    "sha256": "5cee1ace60801a8a15f8a73a82f9a33b48453b506893abad4ec65099fdbbbf75"
+  },
+  "wasm": {
+    "file": "transcribe_wasm_bg.wasm",
+    "bytes": 67886401,
+    "sha256": "c16c4504e86740274352c8fc0b170bcb23bf41f8db9e0e55c4759328ecce31cf"
+  },
+  "audio": {
+    "file": "en_us-1671__row_000110.wav",
+    "bytes": 320684,
+    "sha256": "5463a41f2bee3e2283d053153f07f411d9c81f6c80528781a53027400e180afb"
+  },
+  "audio_seconds": 10.02,
+  "method": "Module worker, performance.now(), input bytes prefetched. Model timer includes device initialization and queue drain. Each run awaits transcribeWav with English verbatim decoding and no timestamps. First run separate, then five serial repeats on the same instance.",
+  "wasm_init_ms": 44,
+  "model_load_ms": 538.8000001907349,
+  "first_ms": 930.6999998092651,
+  "warm_ms": [
+    614.1999998092651,
+    616.6000003814697,
+    608.2999997138977,
+    623.2000002861023,
+    628.6999998092651
+  ],
+  "warm_median_ms": 616.6000003814697,
+  "warm_mean_ms": 618.2,
+  "warm_rtf": 0.06153692618577542,
+  "warm_realtime_multiple": 16.250405439184174,
+  "native_exact_matches": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "decoder": "CubeCL software graph replay per clip, fixed KV cache, GPU token feedback, four predictions per readback",
+  "tasks_max": 512,
+  "baseline_file": "q4-k-chrome-m3-pro-startup.json",
+  "baseline_warm_median_ms": 691.8000001907349,
+  "warm_latency_reduction_percent": 10.870193667032657,
+  "profile_note": "WebGPU calls counted separately on a warm run. Graph replay reuses bind groups while re-encoding dispatches.",
+  "warm_webgpu_calls": {
+    "createBuffer": 15,
+    "writeBuffer": 41,
+    "setPipeline": 14613,
+    "createBindGroup": 3093,
+    "dispatchWorkgroups": 14613,
+    "createCommandEncoder": 59,
+    "submit": 59,
+    "mapAsync": 9
+  },
+  "baseline_warm_webgpu_calls": {
+    "createBuffer": 174,
+    "writeBuffer": 85,
+    "setPipeline": 19419,
+    "createBindGroup": 19419,
+    "dispatchWorkgroups": 19419,
+    "createCommandEncoder": 660,
+    "submit": 660,
+    "mapAsync": 36
+  },
+  "graph_with_default_submission_limit": {
+    "first_ms": 864,
+    "warm_ms": [
+      626.6999998092651,
+      616.3000001907349,
+      613.0999999046326,
+      617.3000001907349,
+      630.5999999046326
+    ],
+    "warm_median_ms": 617.3000001907349,
+    "native_exact_matches": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  }
+}

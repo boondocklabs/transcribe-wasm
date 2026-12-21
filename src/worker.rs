@@ -1,0 +1,270 @@
+//! Browser worker. No RefCell borrow is held over an inference await.
+use crate::{
+    Transcriber, VoiceDetector,
+    segment::{Segment, Segmenter},
+};
+use js_sys::{Float32Array, JSON, Reflect, Uint8Array};
+use serde_json::{Value, json};
+use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+    rc::Rc,
+};
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_name = postMessage)]
+    fn post(value: &JsValue);
+
+    #[wasm_bindgen(js_name = Blob)]
+    type Blob;
+    #[wasm_bindgen(method, catch, js_name = arrayBuffer)]
+    async fn array_buffer(this: &Blob) -> Result<JsValue, JsValue>;
+}
+
+async fn bytes(blob: JsValue) -> Result<Vec<u8>, JsValue> {
+    if blob.is_instance_of::<js_sys::ArrayBuffer>() {
+        return Ok(Uint8Array::new(&blob).to_vec());
+    }
+    let buffer = blob
+        .dyn_into::<Blob>()
+        .map_err(|_| JsError::new("Expected a File or Blob"))?
+        .array_buffer()
+        .await?;
+    Ok(Uint8Array::new(&buffer).to_vec())
+}
+
+fn get(data: &JsValue, key: &str) -> JsValue {
+    Reflect::get(data, &key.into()).unwrap_or_default()
+}
+
+fn message(error: JsValue) -> String {
+    get(&error, "message")
+        .as_string()
+        .or_else(|| error.as_string())
+        .unwrap_or_else(|| format!("{error:?}"))
+}
+
+fn send(value: Value) {
+    post(&JSON::parse(&value.to_string()).expect("serialized worker event"));
+}
+
+struct Stream {
+    id: u32,
+    pause: u32,
+    language: Option<String>,
+    clean: Option<bool>,
+    detector: VoiceDetector,
+    audio: Segmenter,
+    queue: VecDeque<Segment>,
+    finished: bool,
+}
+
+impl Stream {
+    fn frame(&mut self, frame: &[f32]) -> Result<(), JsError> {
+        self.detector.predict(frame)?;
+        let update = self.audio.push(
+            frame,
+            self.detector.speaking(),
+            self.detector.silence_ms(),
+            self.pause,
+        );
+        if let Some((speaking, start, end)) = update.activity {
+            send(json!({"vad":true,"id":self.id,"speaking":speaking,"start":start,"end":end}));
+        }
+        if update.reset_detector {
+            self.detector = VoiceDetector::new();
+        }
+        if let Some(segment) = update.segment {
+            self.queue.push_back(segment);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct SpeechWorker {
+    model: RefCell<Option<Rc<Transcriber>>>,
+    stream: RefCell<Option<Stream>>,
+    busy: Cell<bool>,
+}
+
+impl SpeechWorker {
+    async fn handle(&self, data: JsValue) {
+        let action = get(&data, "vadAction").as_string();
+        let id = get(&data, "id").as_f64().unwrap_or_default() as u32;
+        if let Some(action) = action {
+            if let Err(e) = self.capture(id, &action, &data) {
+                send(json!({"error":message(e),"vad":true,"id":id}));
+                return;
+            }
+            if self.busy.get() {
+                return;
+            }
+        } else if self.busy.get() || self.stream.borrow().is_some() {
+            send(json!({"error":"Wait for the current operation to finish.","id":id}));
+            return;
+        } else {
+            self.busy.set(true);
+            let result = self.request(&data).await;
+            self.busy.set(false);
+            match result {
+                Ok(value) => send(value),
+                Err(e) => send(json!({"error":message(e),"id":id})),
+            }
+        }
+        self.drain().await;
+    }
+}
+
+impl SpeechWorker {
+    fn model(&self) -> Result<Rc<Transcriber>, JsError> {
+        self.model
+            .borrow()
+            .clone()
+            .ok_or_else(|| JsError::new("Load a Nano GGUF first."))
+    }
+
+    async fn request(&self, data: &JsValue) -> Result<Value, JsValue> {
+        let blob = get(data, "model");
+        if !blob.is_undefined() {
+            self.model.take();
+            let gguf = bytes(blob).await?;
+            let model = if get(data, "backend").as_string().as_deref() == Some("webgpu") {
+                #[cfg(feature = "webgpu")]
+                {
+                    Transcriber::webgpu(gguf).await?
+                }
+                #[cfg(not(feature = "webgpu"))]
+                return Err(JsError::new("WebGPU unavailable. Choose CPU.").into());
+            } else {
+                Transcriber::new(gguf)?
+            };
+            self.model.replace(Some(Rc::new(model)));
+            return Ok(json!({"ready":true}));
+        }
+        let wav = bytes(get(data, "wav")).await?;
+        let text = self
+            .model()?
+            .transcribe_wav(
+                &wav,
+                get(data, "language").as_string(),
+                get(data, "clean").as_bool(),
+            )
+            .await?;
+        Ok(json!({"text":text,"id":get(data,"id").as_f64()}))
+    }
+
+    fn capture(&self, id: u32, action: &str, data: &JsValue) -> Result<(), JsValue> {
+        let mut slot = self.stream.borrow_mut();
+        if action == "start" {
+            self.model()?;
+            *slot = Some(Stream {
+                id,
+                pause: get(data, "pauseMs")
+                    .as_f64()
+                    .unwrap_or(1000.)
+                    .clamp(240., 5000.) as u32,
+                language: get(data, "language").as_string(),
+                clean: get(data, "clean").as_bool(),
+                detector: VoiceDetector::new(),
+                audio: Segmenter::default(),
+                queue: VecDeque::new(),
+                finished: false,
+            });
+            return Ok(());
+        }
+        let Some(stream) = slot.as_mut().filter(|s| s.id == id) else {
+            return Ok(());
+        };
+        match action {
+            "frame" if !stream.finished => {
+                let frame = get(data, "frame")
+                    .dyn_into::<Float32Array>()
+                    .map_err(|_| JsError::new("Expected Float32Array"))?;
+                stream.frame(&frame.to_vec())?;
+            }
+            "finish" if !stream.finished => {
+                if let Some(segment) = stream.audio.finish() {
+                    stream.queue.push_back(segment);
+                }
+                stream.finished = true;
+            }
+            "cancel" => *slot = None,
+            _ => (),
+        }
+        Ok(())
+    }
+
+    async fn drain(&self) {
+        loop {
+            let (id, segment, language, clean) = {
+                let mut slot = self.stream.borrow_mut();
+                let Some(stream) = slot.as_mut() else { return };
+                let Some(segment) = stream.queue.pop_front() else {
+                    if stream.finished {
+                        send(json!({"vad":true,"id":stream.id,"finished":true}));
+                        *slot = None;
+                    }
+                    return;
+                };
+                (stream.id, segment, stream.language.clone(), stream.clean)
+            };
+            self.busy.set(true);
+            send(json!({"id":id,"decoding":true}));
+            let end = segment.start + segment.pcm.len();
+            let result = self.decode(&segment.pcm, language, clean).await;
+            self.busy.set(false);
+            if self.stream.borrow().as_ref().is_some_and(|s| s.id == id) {
+                let mut event = result.unwrap_or_else(|e| json!({"error":message(e)}));
+                event["id"] = json!(id);
+                event["segment"] = json!([segment.start, end]);
+                send(event);
+            }
+        }
+    }
+
+    async fn decode(
+        &self,
+        pcm: &[f32],
+        language: Option<String>,
+        clean: Option<bool>,
+    ) -> Result<Value, JsValue> {
+        let model = self.model()?;
+        match model.transcribe_timed(pcm, language.clone(), clean).await {
+            Ok(text) => Ok(serde_json::from_str(&text).map_err(crate::error)?),
+            Err(e) => {
+                let err = JsValue::from(e);
+                if !get(&err, "message")
+                    .as_string()
+                    .unwrap_or_default()
+                    .contains("timestamps require alignment_tokenizer")
+                {
+                    return Err(err);
+                }
+                let text = model.transcribe(pcm, language, clean).await?;
+                Ok(json!({"text":text,"textOnly":true}))
+            }
+        }
+    }
+}
+
+// Trunk generates the module loader. Install the handler only in the named
+// inference worker so direct imports of the library keep their own callbacks.
+pub fn install() {
+    let global = js_sys::global();
+    if get(&global, "name").as_string().as_deref() != Some("nano-asr")
+        || !get(&global, "document").is_undefined()
+    {
+        return;
+    }
+    let worker = Rc::new(SpeechWorker::default());
+    let listener = Closure::<dyn FnMut(JsValue)>::new(move |event: JsValue| {
+        let worker = worker.clone();
+        let data = get(&event, "data");
+        wasm_bindgen_futures::spawn_local(async move { worker.handle(data).await });
+    });
+    Reflect::set(&global, &"onmessage".into(), &listener.into_js_value()).unwrap_throw();
+    send(json!({"initialized":true}));
+}

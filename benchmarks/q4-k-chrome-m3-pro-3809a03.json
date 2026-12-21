@@ -1,0 +1,53 @@
+{
+  "browser": "Chrome 159.0.8154.110 headless, fresh profile",
+  "os": "macOS 27.2.1",
+  "chip": "Apple M3 Pro",
+  "burn_gguf": "3809a03",
+  "backend": "WebGPU",
+  "adapter": {
+    "vendor": "apple",
+    "architecture": "metal-3",
+    "description": "",
+    "isFallbackAdapter": false,
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"
+  },
+  "model": {
+    "file": "nano-time-q4.gguf",
+    "bytes": 269035232,
+    "sha256": "5cee1ace60801a8a15f8a73a82f9a33b48453b506893abad4ec65099fdbbbf75"
+  },
+  "wasm": {
+    "file": "transcribe_wasm_bg.wasm",
+    "bytes": 67735330,
+    "sha256": "73c325f5cb271a1e35142340f3ef69b97035112028c2d093fe39db2f489beba7"
+  },
+  "audio": {
+    "file": "en_us-1671__row_000110.wav",
+    "bytes": 320684,
+    "sha256": "5463a41f2bee3e2283d053153f07f411d9c81f6c80528781a53027400e180afb"
+  },
+  "audio_seconds": 10.02,
+  "method": "Module worker, performance.now(), input bytes prefetched. Model timer includes device initialization and queue drain. Each run awaits transcribeWav with English verbatim decoding and no timestamps. First run separate, then five serial repeats on the same instance.",
+  "wasm_init_ms": 28.5,
+  "model_load_ms": 1511.7000002861023,
+  "first_ms": 22288.699999809265,
+  "warm_ms": [
+    19641.39999961853,
+    19863.900000095367,
+    19173.199999809265,
+    19056.89999961853,
+    19497.200000286102
+  ],
+  "warm_median_ms": 19497.200000286102,
+  "warm_mean_ms": 19446.51999988556,
+  "warm_rtf": 1.9458283433419263,
+  "warm_realtime_multiple": 0.5139199474720968,
+  "native_exact_matches": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ]
+}

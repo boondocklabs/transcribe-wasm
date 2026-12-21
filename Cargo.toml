@@ -1,0 +1,37 @@
+[package]
+name = "transcribe-wasm"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["webgpu"]
+webgpu = ["burn-gguf/webgpu"]
+
+[dependencies]
+burn-gguf = { git = "https://github.com/boondocklabs/burn-gguf.git", branch = "main", default-features = false, features = ["speech"] }
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+hound = "3.5"
+earshot = "1.2.2"
+console_error_panic_hook = "0.1"
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+
+[patch."https://github.com/tracel-ai/cubecl"]
+cubecl = { git = "https://github.com/boondocklabs/burn-gguf.git", branch = "main" }
+cubecl-runtime = { git = "https://github.com/boondocklabs/burn-gguf.git", branch = "main" }
+cubecl-wgpu = { git = "https://github.com/boondocklabs/burn-gguf.git", branch = "main" }
+
+[patch."https://github.com/tracel-ai/burn.git"]
+burn-dispatch = { git = "https://github.com/boondocklabs/burn-gguf.git", branch = "main" }

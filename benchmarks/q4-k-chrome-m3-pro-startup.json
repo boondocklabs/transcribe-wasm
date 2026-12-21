@@ -1,0 +1,86 @@
+{
+  "browser": "Chrome 159.0.8154.110 headless, fresh profile",
+  "os": "macOS 27.2.1",
+  "chip": "Apple M3 Pro",
+  "burn_gguf": "3809a03",
+  "backend": "WebGPU",
+  "adapter": {
+    "vendor": "apple",
+    "architecture": "metal-3",
+    "description": "",
+    "isFallbackAdapter": false,
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36"
+  },
+  "model": {
+    "file": "nano-time-q4.gguf",
+    "bytes": 269035232,
+    "sha256": "5cee1ace60801a8a15f8a73a82f9a33b48453b506893abad4ec65099fdbbbf75"
+  },
+  "wasm": {
+    "file": "transcribe_wasm_bg.wasm",
+    "bytes": 67733798,
+    "sha256": "3336292793996b5bc01c6e361760f2efe0b9f6bb8fae902d270cf4ef86dac50a"
+  },
+  "audio": {
+    "file": "en_us-1671__row_000110.wav",
+    "bytes": 320684,
+    "sha256": "5463a41f2bee3e2283d053153f07f411d9c81f6c80528781a53027400e180afb"
+  },
+  "audio_seconds": 10.02,
+  "method": "Module worker, performance.now(), input bytes prefetched. Model timer includes device initialization and queue drain. Each run awaits transcribeWav with English verbatim decoding and no timestamps. First run separate, then five serial repeats on the same instance.",
+  "wasm_init_ms": 43.799999713897705,
+  "model_load_ms": 514,
+  "first_ms": 1024.7000002861023,
+  "warm_ms": [
+    688.0999999046326,
+    706.3000001907349,
+    687.2999997138977,
+    700.5999999046326,
+    691.8000001907349
+  ],
+  "warm_median_ms": 691.8000001907349,
+  "warm_mean_ms": 694.8199999809265,
+  "warm_rtf": 0.06904191618670008,
+  "warm_realtime_multiple": 14.483954896266846,
+  "native_exact_matches": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "warm_speedup": 28.183289960842103,
+  "optimization": "Call __wasm_call_ctors once at wasm-bindgen startup in transcribe-wasm/src/lib.rs.",
+  "profile_note": "Separate Chrome CPU profiles cover initialization and inference on a module page. Dispatch counts come from separate instrumented worker runs. The benchmark itself uses the uninstrumented transcription loop.",
+  "before": {
+    "cpu_samples": 11209,
+    "constructor_samples": 7670,
+    "constructor_percent": 68.42715674904095,
+    "warm_webgpu_calls": {
+      "createBuffer": 174,
+      "writeBuffer": 85,
+      "setPipeline": 19419,
+      "createBindGroup": 19419,
+      "dispatchWorkgroups": 19419,
+      "createCommandEncoder": 660,
+      "submit": 660,
+      "mapAsync": 36
+    }
+  },
+  "after": {
+    "cpu_samples": 3593,
+    "constructor_samples": 15,
+    "constructor_percent": 0.41747843028110215,
+    "warm_webgpu_calls": {
+      "createBuffer": 174,
+      "writeBuffer": 85,
+      "setPipeline": 19419,
+      "createBindGroup": 19419,
+      "dispatchWorkgroups": 19419,
+      "createCommandEncoder": 660,
+      "submit": 660,
+      "mapAsync": 36
+    }
+  }
+}

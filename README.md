@@ -1,0 +1,161 @@
+# transcribe-wasm
+
+Local Cohere Transcribe 2 Nano speech recognition in a browser.
+Cargo fetches [burn-gguf](https://github.com/boondocklabs/burn-gguf) and its
+vendored Burn and CubeCL patches from the same commit on `main`. The root
+`Cargo.lock` pins that commit. No sibling checkout is required. To update
+the pinned revision, run `cargo update -p burn-gguf` and rebuild
+with `trunk build`.
+
+## Run the live demo
+
+Run `trunk serve` in this directory and open [burn-gguf Transcribe 2 Nano demo](http://127.0.0.1:4173/)
+in Chrome. The server binds only to the loopback interface. It serves the
+built package and reads `models/nano-q4_k.gguf` by default. Set `NANO_MODEL`
+to an alternate absolute path or choose a GGUF in the settings menu.
+Use `trunk serve --port 8080` to change the port. No Node.js installation
+is required. The model staging hook copies the selected GGUF into `dist/`.
+Check that file before sharing a build. If the default file is missing,
+choose a local model in the settings dialog.
+
+The app requests microphone access when the first model is ready. If
+your browser requires a gesture, press **Enable mic**. Speak and pause to
+append each phrase. **Mute mic** releases the device and finishes pending
+speech. While muted you can edit or clear the transcript, change language
+or adjust settings. **Unmute mic** continues the same timeline. Copy and
+download save plain text. The browser buffers pre-roll and pending speech
+for inference and retains waveform peaks, timings and text. No full audio
+recording is saved.
+
+## CTC word timestamps
+
+Scroll horizontally on the waveform to review aligned words. Hover or focus a word for its full time range. Tap a word to inspect it on a touch screen.
+
+The waveform follows live speech automatically. Each stretch of inactivity
+takes one fixed-width **Silence** marker showing its duration. When speech
+resumes, the display includes the utterance's pre-roll. CTC word times include
+silences while listening and exclude time spent muted.
+
+The app calls `transcribeTimed` for each utterance. Times are model
+estimates with boundary refinement when available. Editing the transcript
+does not change word positions. Text-only models still produce a transcript.
+
+## Earshot voice detection
+
+Earshot processes 16 ms frames of 16 kHz mono audio. Four consecutive
+positive frames activate the speech indicator, which stays on through
+gaps shorter than 240 ms. Each utterance includes up to **400 ms of
+pre-roll** before activation, bounded by the previous segment's end.
+A pause of 1 second closes the utterance, retaining 240 ms of trailing
+audio. Choose a pause of 0.6, 1, 1.5 or 2 seconds in settings.
+
+Continuous speech is split at the model's 35-second input limit, which
+can cut a word. Segments are decoded in order.
+
+For custom integrations, instantiate `new VoiceDetector()` from the
+initialized WASM module. Call `predict(frame)` on consecutive normalized
+mono 16 kHz Float32Array frames of 256 samples each. A shorter last frame
+is zero-padded. Read `speaking`, `detected` and `silenceMs` as properties,
+then call `free()`. The direct transcription APIs do not apply VAD.
+
+## Build
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install trunk --version 0.21.14 --locked
+trunk build                         # release build with WebGPU and CPU
+trunk build --no-default-features   # CPU only
+trunk serve                         # rebuild and serve locally
+```
+
+Trunk selects wasm-bindgen 0.2.129. For offline builds put that CLI
+version on PATH and prefetch the Cargo dependencies for both manifests.
+Set `CARGO_TARGET_DIR` to a directory on a volume with room for the Burn
+build if necessary.
+
+Trunk builds two Rust modules. The `ui/` crate uses `web-sys` for the DOM,
+controls, waveform, microphone and model selection. Microphone capture
+lives in `ui/src/mic.rs`. A small JavaScript AudioWorklet processor embedded
+in that module forwards raw audio blocks to Rust. Hosting policies must
+allow `blob:` worklet modules. Rust sends mono 16 kHz frames directly to
+the inference worker. The page receives waveform peaks and model results.
+
+Trunk generates the worker loader. `src/worker.rs` installs the message
+handler in the dedicated worker named `nano-asr` and signals readiness.
+It owns the model, detector and inference queue. `src/segment.rs` maintains
+the pre-roll buffer and cuts utterances. Both release profiles optimize
+for binary size with LTO and stripped symbols.
+
+Serve the contents of `dist/` from the root of an HTTPS or localhost site.
+Serve WASM as `application/wasm`. For direct worker use, pass two browser
+File objects named `modelFile` and `wavFile`.
+
+```js
+const worker = new Worker('./transcribe-wasm_loader.js', { type: 'module', name: 'nano-asr' });
+worker.onmessage = ({ data }) => {
+  if (data.error) console.error(data.error);
+  else if (data.initialized) worker.postMessage({ model: modelFile, backend: 'webgpu' });
+  else if (data.ready) worker.postMessage({ wav: wavFile, language: 'en' });
+  else console.log(data.text);
+};
+```
+
+Use `backend: 'cpu'` to explicitly select Flex. Send more WAVs after each
+result. Terminate the worker to release its memory. WebGPU requires an available
+adapter. Use a trusted Nano GGUF with its tokenizer embedded.
+
+## Weight storage
+
+WebGPU automatically uploads Q4_K and Q8_0 linear matrices as packed GGUF
+blocks. CubeCL generates WGSL for projections and embedding lookup. Each
+workgroup decodes only the weights it uses and accumulates in f32. The
+shader uses 32-bit storage words, so it also works without shader-f16 or
+subgroup support. Other supported formats, convolutions, biases and
+normalization parameters use dense f32. CPU inference uses dense f32 throughout.
+
+For example, the 16,384 × 1,024 token embedding takes 9 MiB in Q4_K or
+17 MiB in Q8_0, compared with 64 MiB in f32. Budget additional memory for
+the input file, browser/Wasm copies, temporary tensors and GPU buffers.
+
+## WebGPU decoder replay
+
+When the token embedding uses Q4_K or Q8_0, `Transcriber.webgpu` captures
+one decoder step per clip and replays it with CubeCL. The GPU keeps a
+fixed-size attention cache and feeds predictions back into the next step.
+The worker reads up to four new tokens per batch and stops at the first
+end-of-text token. Dense embeddings and CPU inference use eager decoding.
+
+The [Q4_K Chrome benchmark](benchmarks/q4-k-chrome-m3-pro-graph.json)
+includes the per-clip capture cost and compares against the prior eager
+build. Both runs used the same 10.02-second English clip.
+
+## Direct ES module API
+
+```js
+import init, { Transcriber } from './transcribe-wasm.js';
+await init();
+const model = await Transcriber.webgpu(ggufBytes); // or new Transcriber(ggufBytes) for CPU
+try {
+  console.log(await model.transcribeWav(wavBytes));
+  console.log(await model.transcribe(pcm, 'en', true));
+  console.log(JSON.parse(await model.transcribeTimed(pcm, 'en')));
+} finally {
+  model.free();
+}
+```
+
+Pass model and WAV bytes as Uint8Array. Audio must be mono, 16 kHz and
+20 ms to 35 seconds long. WAV input must be 16-bit integer PCM. Raw PCM
+is a Float32Array in [-1, 1]. Omit the language for automatic detection.
+The optional third argument selects clean transcription when true and
+defaults to verbatim. Timed output requires an alignment-enabled checkpoint.
+
+## Verify
+
+Run the Rust segmentation tests independently of the model.
+
+```sh
+mkdir -p target
+rustc --edition 2024 --test src/segment.rs -o target/segment-tests
+./target/segment-tests
+```

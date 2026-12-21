@@ -1,0 +1,22 @@
+[build]
+target = "web/index.html"
+dist = "dist"
+filehash = false
+release = true
+locked = true
+
+[watch]
+watch = ["web", "src", "ui/src", "ui/Cargo.toml", "ui/Cargo.lock", "Cargo.toml", "Cargo.lock"]
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 4173
+no_spa = true
+
+[tools]
+wasm_bindgen = "0.2.129"
+
+[[hooks]]
+stage = "post_build"
+command = "sh"
+command_arguments = ["stage-model.sh"]
