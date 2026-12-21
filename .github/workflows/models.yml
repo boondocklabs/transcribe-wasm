@@ -34,9 +34,12 @@ jobs:
             ~/.cargo/git
             converter/target
           key: quantize-${{ runner.os }}-${{ env.BURN_REV }}
-      - name: Build CPU converter
+      # The library requires a Cube backend even though quantize runs on CPU.
+      - name: Build burn-gguf converter
         working-directory: converter
-        run: cargo build --locked --release --no-default-features --bin quantize
+        env:
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
+        run: cargo build --locked --release --no-default-features --features vulkan --bin quantize
       - name: Download pinned Cohere checkpoint and tokenizers
         run: |
           mkdir -p nano/alignment_tokenizer
