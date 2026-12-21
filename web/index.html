@@ -37,8 +37,8 @@
     <span id="mode" role="status">Preparing model</span></div>
     <div id="loader">
       <div class="loadRow"><label id="stage" for="modelProgress" role="status">Preparing model…</label><span id="percent"></span></div>
-      <progress id="modelProgress" max="1" aria-describedby="amount"></progress>
-      <span id="amount"></span>
+      <div class="meter"><progress id="modelProgress" max="1" aria-describedby="amount"></progress></div>
+      <span id="amount">Starting the app…</span>
     </div>
     <div id="timeline" hidden>
       <canvas id="wave" aria-label="Microphone waveform"></canvas>

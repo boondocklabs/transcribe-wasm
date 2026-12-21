@@ -11,6 +11,37 @@ use web_sys::{
 pub struct Loading {
     pub initialized: bool,
     bytes: Option<ArrayBuffer>,
+    waiting: Option<WaitTimer>,
+}
+
+struct WaitTimer {
+    id: i32,
+    _tick: Closure<dyn FnMut()>,
+}
+
+impl Drop for WaitTimer {
+    fn drop(&mut self) {
+        super::window().clear_interval_with_handle(self.id);
+    }
+}
+
+impl WaitTimer {
+    fn start() -> Result<Self, JsValue> {
+        let start = super::now();
+        label("amount", "Waiting for the first bytes…");
+        let tick = Closure::<dyn FnMut()>::new(move || {
+            let seconds = ((super::now() - start) / 1000.).round() as u32;
+            label(
+                "amount",
+                &format!("Waiting for the first bytes · {seconds}s"),
+            );
+        });
+        let id = super::window().set_interval_with_callback_and_timeout_and_arguments_0(
+            tick.as_ref().unchecked_ref(),
+            1000,
+        )?;
+        Ok(Self { id, _tick: tick })
+    }
 }
 
 fn mib(bytes: f64) -> String {
@@ -44,6 +75,14 @@ fn watch(
             return;
         }
         let event: ProgressEvent = event.unchecked_into();
+        if event.loaded() == 0. {
+            return;
+        }
+        with(|app| {
+            if app.loading.waiting.take().is_some() {
+                label("stage", &format!("Downloading {}", app.model.name()));
+            }
+        });
         progress(
             event.loaded(),
             event.length_computable().then(|| event.total()),
@@ -55,6 +94,7 @@ fn watch(
             if app.worker.as_ref() != Some(&owner) {
                 return;
             }
+            app.loading.waiting = None;
             match read(event.target().unwrap_throw()) {
                 Ok(value) if value.is_instance_of::<ArrayBuffer>() => {
                     let buffer: ArrayBuffer = value.unchecked_into();
@@ -75,7 +115,7 @@ fn watch(
     });
 }
 
-pub fn start(worker: &Worker, model: &Model) -> Result<(), JsValue> {
+pub fn start(loading: &mut Loading, worker: &Worker, model: &Model) -> Result<(), JsValue> {
     if let Model::Local(file) = model {
         progress(0., Some(file.size()));
         label("stage", "Reading local GGUF");
@@ -87,7 +127,8 @@ pub fn start(worker: &Worker, model: &Model) -> Result<(), JsValue> {
     } else {
         progress(0., None);
         let name = model.name();
-        label("stage", &format!("Loading {name} model"));
+        label("stage", &format!("Requesting {name} model…"));
+        loading.waiting = WaitTimer::start().ok();
         let url = if matches!(model, Model::Q8) {
             "./nano-q8_0.gguf"
         } else {

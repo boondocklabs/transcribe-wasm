@@ -253,7 +253,7 @@ impl App {
         });
         self.loading = Default::default();
         self.worker = Some(worker.clone());
-        if let Err(e) = loading::start(&worker, &self.model) {
+        if let Err(e) = loading::start(&mut self.loading, &worker, &self.model) {
             self.fail(&error_message(&e));
         }
     }
