@@ -64,8 +64,6 @@ dialog .check{display:flex;align-items:center}
 dialog input{max-width:100%;accent-color:var(--purple)}
 #load{margin-top:22px;background:var(--purple);color:white;width:100%;padding:13px}
 @media(max-width:560px){
-.bar{height:64px}.brand{font-size:19px;gap:6px}.brand svg{width:25px}
-#settings{font-size:12px;padding:8px;gap:6px}
 main{padding:0 14px;margin-top:25px}
 .title{align-items:flex-start;flex-direction:column;gap:12px;margin:0 3px 16px}
 .language select{font-size:13px;padding-top:8px;padding-bottom:8px;width:208px}
@@ -87,9 +85,19 @@ h2{font-size:18px}textarea{font-size:15px}.meta,footer{font-size:12px}
 .brand svg,#settings{flex-shrink:0}
 @media(max-width:650px){
   .bar{height:auto;min-height:72px;gap:10px;padding:10px 14px}
-  .brand{font-size:16px;letter-spacing:-.45px;text-wrap:balance}
+  .brand{font-size:clamp(16px,4.2vw,18px);line-height:1.25;letter-spacing:-.35px;gap:6px;text-wrap:balance}
   .brand svg{width:23px}
-  #settings{max-width:42%;font-size:11px}
+  #settings{max-width:42%;font-size:11px;gap:6px;padding:9px 8px}
+  #settings svg{margin:0}
+}
+@media(max-width:389px){
+  .brand svg{display:none}
+  .bar{padding-inline:12px;gap:6px}
+}
+@media(max-width:355px){
+  .brand small{font-size:11px}
+  #light{display:none}
+  #settings{padding-inline:6px}
 }
 
 #loader{height:188px;width:min(540px,84%);margin:auto;display:flex;flex-direction:column;justify-content:center;gap:12px;font-variant-numeric:tabular-nums}

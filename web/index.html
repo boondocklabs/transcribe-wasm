@@ -3,16 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>burn-gguf Cohere Transcribe 2 Nano demo</title>
+<title>Burn GGUF Demo · Cohere Transcribe 2 Nano</title>
 <link rel="icon" href="data:,">
 <link data-trunk rel="rust" href="../Cargo.toml" data-type="worker" data-loader-shim data-wasm-opt="0" data-bindgen-target="web">
 <link data-trunk rel="rust" href="../ui/Cargo.toml" data-wasm-opt="0" data-bindgen-target="web">
-<link data-trunk rel="copy-file" href="app.css">
-<link rel="stylesheet" href="./app.css">
+<link data-trunk rel="inline" href="app.css">
 </head>
 <body>
 <header><div class="bar">
-  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 14v5m6-11v16m7-21v26m7-19v12m6-9v6"/></svg><span>Cohere Transcribe 2 Nano<small>burn-gguf demo</small></span></div>
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 14v5m6-11v16m7-21v26m7-19v12m6-9v6"/></svg><div><div>Burn GGUF Demo</div> <small>Cohere Transcribe 2 Nano</small></div></div>
   <button id="settings" aria-haspopup="dialog"><span id="light"></span><span id="status">Loading Q4_K…</span><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg></i></button>
 </div></header>
 <main>
