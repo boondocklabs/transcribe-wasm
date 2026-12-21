@@ -1,0 +1,69 @@
+name: Convert and publish Nano models
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: nano-model-conversion
+
+jobs:
+  convert:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      HF_REV: d99838e261282b5198596c33d7a106ca66230ff0
+      BURN_REV: 979cf0f4577879158f7707f2cd76ab2360d3bcc7
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: boondocklabs/burn-gguf
+          ref: ${{ env.BURN_REV }}
+          path: converter
+          persist-credentials: false
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            converter/target
+          key: quantize-${{ runner.os }}-${{ env.BURN_REV }}
+      - name: Build CPU converter
+        working-directory: converter
+        run: cargo build --locked --release --no-default-features --bin quantize
+      - name: Download pinned Cohere checkpoint and tokenizers
+        run: |
+          mkdir -p nano/alignment_tokenizer
+          for file in model.safetensors tokenizer.json alignment_tokenizer/tokenizer.json; do
+            curl -fsSL --retry 4 "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano/resolve/$HF_REV/$file" -o "nano/$file"
+          done
+          echo '4b59b6cec716eb988ac7e2e519293d42c5ddd6c615f58914849508f6d2bedc14  nano/model.safetensors' | sha256sum -c -
+      - name: Quantize with the Nano alignment profile
+        run: |
+          for format in Q4_K Q8_0; do
+            jq --arg format "$format" '.matrix = $format' converter/profiles/transcribe-2-nano.json > profile.json
+            converter/target/release/quantize nano --profile ./profile.json -o "nano-${format,,}.gguf"
+          done
+          sha256sum nano-q4_k.gguf nano-q8_0.gguf > SHA256SUMS
+      - name: Save both weights for future site deployments
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "nano-models-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --target "$GITHUB_SHA" --title "Transcribe 2 Nano Q4_K and Q8_0" \
+            --notes "Apache-2.0 [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano/tree/$HF_REV) converted to GGUF with [burn-gguf](https://github.com/boondocklabs/burn-gguf/tree/$BURN_REV)." \
+            nano-q4_k.gguf nano-q8_0.gguf SHA256SUMS LICENSE
+
+  publish:
+    needs: convert
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml

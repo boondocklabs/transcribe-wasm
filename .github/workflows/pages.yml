@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -39,10 +40,20 @@ jobs:
           "$RUNNER_TEMP/segment-tests"
       - name: Build demo
         run: trunk build --release --public-url ./
-      - name: Include verified Q4_K weights and license
+      - name: Include verified Nano weights and license
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL --retry 3 https://github.com/boondocklabs/transcribe-wasm/releases/download/model-q4-k-v1/nano-q4_k.gguf -o dist/model.gguf
-          echo '5cee1ace60801a8a15f8a73a82f9a33b48453b506893abad4ec65099fdbbbf75  dist/model.gguf' | sha256sum -c -
+          tag=$(gh release list --exclude-drafts --json tagName --jq '[.[] | .tagName | select(startswith("nano-models-"))][0] // empty')
+          if [[ -n "$tag" ]]; then
+            gh release download "$tag" --pattern 'nano-*.gguf' --pattern SHA256SUMS --dir dist
+            (cd dist && sha256sum -c SHA256SUMS)
+            mv dist/nano-q4_k.gguf dist/model.gguf
+            sed -i 's/nano-q4_k.gguf/model.gguf/' dist/SHA256SUMS
+          else
+            gh release download model-q4-k-v1 --pattern nano-q4_k.gguf --output dist/model.gguf
+            echo '5cee1ace60801a8a15f8a73a82f9a33b48453b506893abad4ec65099fdbbbf75  dist/model.gguf' | sha256sum -c -
+          fi
           cp LICENSE dist/LICENSE.txt
       - uses: actions/upload-pages-artifact@v5
         with:
