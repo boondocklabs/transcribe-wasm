@@ -58,6 +58,13 @@ pub fn install() {
         });
     }
 
+    listen(&el("language"), "change", |_| {
+        with(|app| {
+            if app.phase == Phase::Live {
+                app.configure_stream("configure");
+            }
+        });
+    });
     click("settings", || {
         with(|app| {
             select("source").set_value(app.model.name());
@@ -86,15 +93,27 @@ pub fn install() {
         };
         let gpu = select("backend").value() == "webgpu";
         dialog().close();
-        with(|app| {
+        let finish = with(|app| {
+            let pause = select("pauseMs").value().parse().unwrap_or(1000);
+            let changed = app.clean != clean().checked() || app.pause != pause;
             app.clean = clean().checked();
-            app.pause = select("pauseMs").value().parse().unwrap_or(1000);
+            app.pause = pause;
             if app.worker.is_none() || app.model != chosen || app.gpu != gpu {
                 app.model = chosen;
                 app.gpu = gpu;
+                if app.phase == Phase::Live {
+                    app.reload_after_finish = true;
+                    return true;
+                }
                 app.load();
+            } else if changed && app.phase == Phase::Live {
+                app.configure_stream("configure");
             }
+            false
         });
+        if finish {
+            mute();
+        }
     });
     click("discard", || {
         if !window()

@@ -50,6 +50,7 @@ struct App {
     mic: Option<Microphone>,
     phase: Phase,
     auto_start: bool,
+    reload_after_finish: bool,
     gpu: bool,
     model: Model,
     clean: bool,
@@ -69,6 +70,7 @@ impl Default for App {
             mic: None,
             phase: Phase::Loading,
             auto_start: !mic::is_ios(),
+            reload_after_finish: false,
             gpu: Reflect::has(&window().navigator(), &"gpu".into()).unwrap_or(false),
             model: Model::Q4K,
             clean: false,
@@ -195,8 +197,8 @@ impl App {
                 _ => "Enable mic",
             },
         );
-        controls::disabled("settings", blocked);
-        controls::disabled("language", blocked);
+        controls::disabled("settings", blocked && !live);
+        controls::disabled("language", blocked && !live);
         field().set_read_only(blocked);
         field().set_placeholder(if live {
             "Listening…"
@@ -208,6 +210,7 @@ impl App {
 
     fn fail(&mut self, why: &str) {
         self.loading = Default::default();
+        self.reload_after_finish = false;
         self.id += 1;
         self.mic.take();
         if let Some(w) = self.worker.take() {
@@ -298,7 +301,12 @@ impl App {
                 return;
             }
             if data["finished"] == true {
-                self.phase(Phase::Muted);
+                if std::mem::take(&mut self.reload_after_finish) {
+                    self.auto_start = true;
+                    self.load();
+                } else {
+                    self.phase(Phase::Muted);
+                }
                 return;
             }
             let speaking = data["speaking"] == true;
@@ -362,6 +370,12 @@ impl App {
         }
     }
 
+    fn configure_stream(&mut self, action: &str) {
+        let code = select("language").value();
+        let lang = (!code.is_empty()).then_some(code);
+        self.post(json!({"vadAction":action,"id":self.id,"language":lang,"clean":self.clean,"pauseMs":self.pause}));
+    }
+
     fn open(&mut self) {
         if self.phase != Phase::Muted {
             return;
@@ -389,10 +403,8 @@ impl App {
                         app.mic = Some(mic);
                         app.base = app.wave.samples;
                         app.wave.active = false;
-                        let code = select("language").value();
-                        let lang = (!code.is_empty()).then_some(code);
                         app.phase(Phase::Live);
-                        app.post(json!({"vadAction":"start","id":id,"language":lang,"clean":app.clean,"pauseMs":app.pause}));
+                        app.configure_stream("start");
                     }
                     Err(e) => {
                         app.phase(Phase::Muted);
@@ -405,6 +417,7 @@ impl App {
 
     fn hide(&mut self) {
         self.auto_start = false;
+        self.reload_after_finish = false;
         if matches!(self.phase, Phase::Opening | Phase::Live | Phase::Finishing) {
             self.mic.take();
             self.post(json!({"vadAction":"cancel","id":self.id}));

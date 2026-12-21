@@ -4,7 +4,7 @@
 
 Run [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)
 locally in your browser. The demo loads [Q4_K](https://boondocklabs.github.io/transcribe-wasm/model.gguf)
-by default. Mute the mic and open settings to switch to
+by default. Open settings to switch to
 [Q8_0](https://boondocklabs.github.io/transcribe-wasm/nano-q8_0.gguf).
 Only the selected model is downloaded. Audio and transcripts stay on your device.
 
@@ -32,8 +32,10 @@ appears, check microphone access for your browser in iOS Settings and for
 this site in the browser. Other platforms request access automatically
 when the first model is ready. Speak and pause to
 append each phrase. **Mute mic** releases the device and finishes pending
-speech. While muted you can edit or clear the transcript, change language
-or adjust settings. **Unmute mic** continues the same timeline. Copy and
+speech. Change language or pause settings while listening to finish the
+current phrase and continue with the new settings. Switching model or
+backend finishes pending speech, pauses capture during loading and tries
+to reopen the mic when ready. While muted you can edit or clear the transcript. **Unmute mic** continues the same timeline. Copy and
 download save plain text. The browser buffers pre-roll and pending speech
 for inference and retains waveform peaks, timings and text. No full audio
 recording is saved.

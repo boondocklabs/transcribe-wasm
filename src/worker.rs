@@ -50,6 +50,12 @@ fn send(value: Value) {
     post(&JSON::parse(&value.to_string()).expect("serialized worker event"));
 }
 
+struct Utterance {
+    segment: Segment,
+    language: Option<String>,
+    clean: Option<bool>,
+}
+
 struct Stream {
     id: u32,
     pause: u32,
@@ -57,11 +63,19 @@ struct Stream {
     clean: Option<bool>,
     detector: VoiceDetector,
     audio: Segmenter,
-    queue: VecDeque<Segment>,
+    queue: VecDeque<Utterance>,
     finished: bool,
 }
 
 impl Stream {
+    fn enqueue(&mut self, segment: Segment) {
+        self.queue.push_back(Utterance {
+            segment,
+            language: self.language.clone(),
+            clean: self.clean,
+        });
+    }
+
     fn frame(&mut self, frame: &[f32]) -> Result<(), JsError> {
         self.detector.predict(frame)?;
         let update = self.audio.push(
@@ -77,7 +91,7 @@ impl Stream {
             self.detector = VoiceDetector::new();
         }
         if let Some(segment) = update.segment {
-            self.queue.push_back(segment);
+            self.enqueue(segment);
         }
         Ok(())
     }
@@ -185,9 +199,23 @@ impl SpeechWorker {
                     .map_err(|_| JsError::new("Expected Float32Array"))?;
                 stream.frame(&frame.to_vec())?;
             }
+            "configure" if !stream.finished => {
+                // Seal speech under the previous settings, even if another
+                // utterance is still decoding. Keep the timeline cursor.
+                if let Some(segment) = stream.audio.finish() {
+                    stream.enqueue(segment);
+                }
+                stream.detector = VoiceDetector::new();
+                stream.language = get(data, "language").as_string();
+                stream.clean = get(data, "clean").as_bool();
+                stream.pause = get(data, "pauseMs")
+                    .as_f64()
+                    .unwrap_or(1000.)
+                    .clamp(240., 5000.) as u32;
+            }
             "finish" if !stream.finished => {
                 if let Some(segment) = stream.audio.finish() {
-                    stream.queue.push_back(segment);
+                    stream.enqueue(segment);
                 }
                 stream.finished = true;
             }
@@ -199,7 +227,14 @@ impl SpeechWorker {
 
     async fn drain(&self) {
         loop {
-            let (id, segment, language, clean) = {
+            let (
+                id,
+                Utterance {
+                    segment,
+                    language,
+                    clean,
+                },
+            ) = {
                 let mut slot = self.stream.borrow_mut();
                 let Some(stream) = slot.as_mut() else { return };
                 let Some(segment) = stream.queue.pop_front() else {
@@ -209,7 +244,7 @@ impl SpeechWorker {
                     }
                     return;
                 };
-                (stream.id, segment, stream.language.clone(), stream.clean)
+                (stream.id, segment)
             };
             self.busy.set(true);
             send(json!({"id":id,"decoding":true}));
