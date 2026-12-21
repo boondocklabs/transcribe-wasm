@@ -1,11 +1,10 @@
 //! Read the GGUF and start the inference worker in parallel. Browser-native
 //! progress events keep the model out of the UI's WASM heap.
-use super::{App, el, error_message, label, listen, with};
+use super::{App, Model, el, error_message, label, listen, with};
 use js_sys::{Array, ArrayBuffer, Object, Reflect};
 use wasm_bindgen::prelude::*;
 use web_sys::{
-    EventTarget, File, FileReader, ProgressEvent, Worker, XmlHttpRequest,
-    XmlHttpRequestResponseType,
+    EventTarget, FileReader, ProgressEvent, Worker, XmlHttpRequest, XmlHttpRequestResponseType,
 };
 
 #[derive(Default)]
@@ -76,9 +75,9 @@ fn watch(
     });
 }
 
-pub fn start(worker: &Worker, file: Option<&File>) -> Result<(), JsValue> {
-    progress(0., file.map(|f| f.size()));
-    if let Some(file) = file {
+pub fn start(worker: &Worker, model: &Model) -> Result<(), JsValue> {
+    if let Model::Local(file) = model {
+        progress(0., Some(file.size()));
         label("stage", "Reading local GGUF");
         let reader = FileReader::new()?;
         watch(&reader, worker, |target| {
@@ -86,14 +85,21 @@ pub fn start(worker: &Worker, file: Option<&File>) -> Result<(), JsValue> {
         });
         reader.read_as_array_buffer(file)
     } else {
-        label("stage", "Loading Q4_K model");
+        progress(0., None);
+        let name = model.name();
+        label("stage", &format!("Loading {name} model"));
+        let url = if matches!(model, Model::Q8) {
+            "./nano-q8_0.gguf"
+        } else {
+            "./model.gguf"
+        };
         let request = XmlHttpRequest::new()?;
-        request.open_with_async("GET", "./model.gguf", true)?;
+        request.open_with_async("GET", url, true)?;
         request.set_response_type(XmlHttpRequestResponseType::Arraybuffer);
-        watch(&request, worker, |target| {
+        watch(&request, worker, move |target| {
             let request = target.unchecked_into::<XmlHttpRequest>();
             if !(200..300).contains(&request.status()?) {
-                return Err(JsError::new("Local Q4_K model unavailable.").into());
+                return Err(JsError::new(&format!("{name} model unavailable.")).into());
             }
             request.response()
         });

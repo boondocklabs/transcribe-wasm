@@ -27,6 +27,23 @@ enum Phase {
     Failed,
 }
 
+#[derive(PartialEq)]
+enum Model {
+    Q4K,
+    Q8,
+    Local(File),
+}
+
+impl Model {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Q4K => "Q4_K",
+            Self::Q8 => "Q8_0",
+            Self::Local(_) => "GGUF",
+        }
+    }
+}
+
 struct App {
     worker: Option<Worker>,
     loading: loading::Loading,
@@ -34,7 +51,7 @@ struct App {
     phase: Phase,
     auto_start: bool,
     gpu: bool,
-    file: Option<File>,
+    model: Model,
     clean: bool,
     pause: u32,
     id: u32,
@@ -53,7 +70,7 @@ impl Default for App {
             phase: Phase::Loading,
             auto_start: true,
             gpu: Reflect::has(&window().navigator(), &"gpu".into()).unwrap_or(false),
-            file: None,
+            model: Model::Q4K,
             clean: false,
             pause: 1000,
             id: 0,
@@ -236,7 +253,7 @@ impl App {
         });
         self.loading = Default::default();
         self.worker = Some(worker.clone());
-        if let Err(e) = loading::start(&worker, self.file.as_ref()) {
+        if let Err(e) = loading::start(&worker, &self.model) {
             self.fail(&error_message(&e));
         }
     }
@@ -253,7 +270,7 @@ impl App {
                 "status",
                 &format!(
                     "{} · {}",
-                    if self.file.is_some() { "GGUF" } else { "Q4_K" },
+                    self.model.name(),
                     if self.gpu { "WebGPU" } else { "CPU" }
                 ),
             );

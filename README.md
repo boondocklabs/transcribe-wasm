@@ -3,8 +3,10 @@
 **Live demo** · <https://boondocklabs.github.io/transcribe-wasm/>
 
 Run [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)
-locally in your browser. The demo downloads the [Q4_K GGUF](https://github.com/boondocklabs/transcribe-wasm/releases/tag/model-q4-k-v1)
-(257 MiB) and runs inference on your device.
+locally in your browser. The demo loads [Q4_K](https://boondocklabs.github.io/transcribe-wasm/model.gguf)
+by default. Mute the mic and open settings to switch to
+[Q8_0](https://boondocklabs.github.io/transcribe-wasm/nano-q8_0.gguf).
+Only the selected model is downloaded. Audio and transcripts stay on your device.
 
 Cargo fetches [burn-gguf](https://github.com/boondocklabs/burn-gguf) and its
 vendored Burn and CubeCL patches from the same commit on `main`. The root
@@ -18,9 +20,11 @@ Run `trunk serve` in this directory and open the URL printed by Trunk
 in Chrome. The server binds only to the loopback interface. It serves the
 built package and reads `models/nano-q4_k.gguf` by default. Set `NANO_MODEL`
 to an alternate absolute path or choose a GGUF in the settings menu.
+To enable the hosted Q8_0 option locally, save its download as
+`models/nano-q8_0.gguf` before running Trunk.
 Use `trunk serve --port 8080` to change the port. No Node.js installation
-is required. The model staging hook copies the selected GGUF into `dist/`.
-Check that file before sharing a build. If the default file is missing,
+is required. The staging hook copies available model files into `dist/`.
+Check those files before sharing a build. If the default file is missing,
 choose a local model in the settings dialog.
 
 The app requests microphone access when the first model is ready. If
@@ -93,11 +97,23 @@ for binary size with LTO and stripped symbols.
 
 ## GitHub Pages
 
-Pushes to `main` and manual runs on `main` build and deploy the demo.
-GitHub Actions tests segmentation, builds with `trunk build --release --public-url ./`,
-and verifies the model release against its pinned SHA-256 before publishing
-`dist/` through GitHub Pages. The model is quantized from the Apache-2.0
-Cohere checkpoint linked above.
+Pushes to `main` run [Deploy demo to GitHub Pages](https://github.com/boondocklabs/transcribe-wasm/actions/workflows/pages.yml).
+The workflow tests segmentation, builds with `trunk build --release --public-url ./`,
+and verifies the model files against the release checksums before publishing `dist/`.
+
+### Rebuild the models
+
+Open [Convert and publish Nano models](https://github.com/boondocklabs/transcribe-wasm/actions/workflows/models.yml)
+and select **Run workflow** on `main`. The manual workflow downloads Cohere’s
+SafeTensors checkpoint and both tokenizers, checks the weights’ SHA-256,
+and builds the `burn-gguf` CPU converter. It uses the Transcribe 2 Nano profile
+with Q4_K and Q8_0 matrices, retaining CTC alignment in both files.
+
+Each run saves the pair, checksums and Apache-2.0 license in a versioned
+GitHub release, then deploys the site. Later app builds reuse the latest
+model release. The published [SHA256SUMS](https://boondocklabs.github.io/transcribe-wasm/SHA256SUMS)
+uses the filenames served by Pages. To update the sources, edit `HF_REV`,
+the checkpoint checksum and `BURN_REV` in `.github/workflows/models.yml`.
 
 ## Hosting and worker API
 

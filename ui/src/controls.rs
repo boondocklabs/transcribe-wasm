@@ -60,12 +60,8 @@ pub fn install() {
 
     click("settings", || {
         with(|app| {
-            select("source").set_value(if app.file.is_some() {
-                "file"
-            } else {
-                "default"
-            });
-            file().set_hidden(app.file.is_none());
+            select("source").set_value(app.model.name());
+            file().set_hidden(!matches!(app.model, Model::Local(_)));
             clean().set_checked(app.clean);
             select("pauseMs").set_value(&app.pause.to_string());
             select("backend").set_value(if app.gpu { "webgpu" } else { "cpu" });
@@ -73,26 +69,28 @@ pub fn install() {
         dialog().show_modal().unwrap_throw();
     });
     listen(&el("source"), "change", |_| {
-        file().set_hidden(select("source").value() != "file")
+        file().set_hidden(select("source").value() != "GGUF")
     });
     click("close", || dialog().close());
     click("load", || {
-        let chosen = if select("source").value() == "file" {
-            let Some(f) = file().files().and_then(|list| list.item(0)) else {
-                file().click();
-                return;
-            };
-            Some(f)
-        } else {
-            None
+        let chosen = match select("source").value().as_str() {
+            "GGUF" => {
+                let Some(f) = file().files().and_then(|list| list.item(0)) else {
+                    file().click();
+                    return;
+                };
+                Model::Local(f)
+            }
+            "Q8_0" => Model::Q8,
+            _ => Model::Q4K,
         };
         let gpu = select("backend").value() == "webgpu";
         dialog().close();
         with(|app| {
             app.clean = clean().checked();
             app.pause = select("pauseMs").value().parse().unwrap_or(1000);
-            if app.worker.is_none() || app.file != chosen || app.gpu != gpu {
-                app.file = chosen;
+            if app.worker.is_none() || app.model != chosen || app.gpu != gpu {
+                app.model = chosen;
                 app.gpu = gpu;
                 app.load();
             }

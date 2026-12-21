@@ -63,7 +63,7 @@
 </main>
 <dialog id="options">
   <div class="row"><h2>Transcription settings</h2><button id="close" aria-label="Close settings"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></i></button></div>
-  <label>Model<select id="source"><option value="default">Transcribe 2 Nano · Q4_K</option><option value="file">Choose a local GGUF…</option></select></label>
+  <label>Model<select id="source"><option value="Q4_K">Transcribe 2 Nano · Q4_K</option><option value="Q8_0">Transcribe 2 Nano · Q8_0</option><option value="GGUF">Choose a local GGUF…</option></select></label>
   <input id="file" type="file" accept=".gguf" hidden>
   <label>Processing<select id="backend"><option value="webgpu">WebGPU</option><option value="cpu">CPU</option></select></label>
   <label class="check"><input type="checkbox" id="clean">Clean up filler words</label>
