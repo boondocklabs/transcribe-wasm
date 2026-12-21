@@ -27,8 +27,10 @@ is required. The staging hook copies available model files into `dist/`.
 Check those files before sharing a build. If the default file is missing,
 choose a local model in the settings dialog.
 
-The app requests microphone access when the first model is ready. If
-your browser requires a gesture, press **Enable mic**. Speak and pause to
+On iPhone and iPad, tap **Enable mic** after the model loads. If no prompt
+appears, check microphone access for your browser in iOS Settings and for
+this site in the browser. Other platforms request access automatically
+when the first model is ready. Speak and pause to
 append each phrase. **Mute mic** releases the device and finishes pending
 speech. While muted you can edit or clear the transcript, change language
 or adjust settings. **Unmute mic** continues the same timeline. Copy and

@@ -68,7 +68,7 @@ impl Default for App {
             loading: Default::default(),
             mic: None,
             phase: Phase::Loading,
-            auto_start: true,
+            auto_start: !mic::is_ios(),
             gpu: Reflect::has(&window().navigator(), &"gpu".into()).unwrap_or(false),
             model: Model::Q4K,
             clean: false,
@@ -371,6 +371,7 @@ impl App {
         let worker = self.worker.clone().unwrap_throw();
         self.phase(Phase::Opening);
         warn("");
+        let request = mic::request();
         spawn_local(async move {
             let end = Closure::<dyn FnMut()>::new(move || {
                 if with(|app| app.id == id) {
@@ -378,7 +379,7 @@ impl App {
                 }
             })
             .into_js_value();
-            let result = Microphone::open(worker, id, end.unchecked_into()).await;
+            let result = Microphone::open(request, worker, id, end.unchecked_into()).await;
             with(|app| {
                 if id != app.id {
                     return;
@@ -395,16 +396,7 @@ impl App {
                     }
                     Err(e) => {
                         app.phase(Phase::Muted);
-                        if Reflect::get(&e, &"name".into())
-                            .ok()
-                            .and_then(|s| s.as_string())
-                            .as_deref()
-                            == Some("NotAllowedError")
-                        {
-                            warn("Allow microphone access in site settings, then enable the mic.");
-                        } else {
-                            warn(&error_message(&e));
-                        }
+                        warn(&error_message(&e));
                     }
                 }
             });

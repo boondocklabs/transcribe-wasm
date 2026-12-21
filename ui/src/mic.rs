@@ -74,10 +74,70 @@ impl Frames {
     }
 }
 
-// Stop the stream even when initialization fails after permission was granted.
+pub fn is_ios() -> bool {
+    let nav = web_sys::window().unwrap_throw().navigator();
+    let ua = nav.user_agent().unwrap_or_default();
+    ["iPhone", "iPad", "iPod"]
+        .iter()
+        .any(|device| ua.contains(device))
+        || (ua.contains("Macintosh") && nav.max_touch_points() > 1)
+}
+
+// Close the context even if the permission prompt is declined.
+struct CaptureContext(AudioContext);
+impl Drop for CaptureContext {
+    fn drop(&mut self) {
+        let _ = self.0.close();
+    }
+}
+
+pub struct Request {
+    context: CaptureContext,
+    stream: Promise,
+}
+
+// Keep both browser calls on the button's synchronous user-activation stack.
+pub fn request() -> Result<Request, JsValue> {
+    let devices = crate::window().navigator().media_devices()?;
+    if devices.is_undefined() {
+        return Err(
+            JsError::new("Microphone access requires HTTPS and a supported browser.").into(),
+        );
+    }
+    let options = AudioContextOptions::new();
+    options.set_sample_rate(16000.);
+    let context = CaptureContext(AudioContext::new_with_context_options(&options)?);
+    let constraints = MediaStreamConstraints::new();
+    constraints.set_audio_bool(true);
+    let stream = devices
+        .get_user_media_with_constraints(&constraints)
+        .map_err(permission_error)?;
+    if let Ok(resume) = context.0.resume() {
+        // A browser may defer resume until permission is granted. Retry below.
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = JsFuture::from(resume).await;
+        });
+    }
+    Ok(Request { context, stream })
+}
+
+fn permission_error(error: JsValue) -> JsValue {
+    let name = Reflect::get(&error, &"name".into())
+        .ok()
+        .and_then(|n| n.as_string());
+    if name.as_deref() != Some("NotAllowedError") {
+        return error;
+    }
+    JsError::new(if is_ios() {
+        "Check microphone access for your browser in iOS Settings and for this site in the browser, then tap Enable mic."
+    } else {
+        "Press Enable mic. If no prompt appears, check microphone permissions for this site and browser."
+    }).into()
+}
+
 struct Input {
     stream: MediaStream,
-    context: Option<AudioContext>,
+    _context: CaptureContext,
 }
 impl Drop for Input {
     fn drop(&mut self) {
@@ -85,9 +145,6 @@ impl Drop for Input {
             let track: MediaStreamTrack = track.unchecked_into();
             track.set_onended(None);
             track.stop();
-        }
-        if let Some(context) = &self.context {
-            let _ = context.close();
         }
     }
 }
@@ -112,22 +169,23 @@ impl Drop for Microphone {
 }
 
 impl Microphone {
-    pub async fn open(worker: Worker, id: u32, on_end: Function) -> Result<Microphone, JsValue> {
-        let window = web_sys::window().ok_or_else(|| JsError::new("Expected a browser window"))?;
-        let devices = window.navigator().media_devices()?;
-        let constraints = MediaStreamConstraints::new();
-        constraints.set_audio_bool(true);
-        let stream = JsFuture::from(devices.get_user_media_with_constraints(&constraints)?)
-            .await?
+    pub async fn open(
+        request: Result<Request, JsValue>,
+        worker: Worker,
+        id: u32,
+        on_end: Function,
+    ) -> Result<Microphone, JsValue> {
+        let window = crate::window();
+        let request = request?;
+        let stream = JsFuture::from(request.stream)
+            .await
+            .map_err(permission_error)?
             .dyn_into::<MediaStream>()?;
-        let mut input = Input {
+        let context = request.context.0.clone();
+        let input = Input {
             stream,
-            context: None,
+            _context: request.context,
         };
-        let options = AudioContextOptions::new();
-        options.set_sample_rate(16000.);
-        let context = AudioContext::new_with_context_options(&options)?;
-        input.context = Some(context.clone());
         register_microphone(&context).await?;
         if context.state() != AudioContextState::Running {
             let timeout = Promise::new(&mut |resolve, _| {
