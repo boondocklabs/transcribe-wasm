@@ -9,7 +9,7 @@ by default. Open settings to switch to
 Only the selected model is downloaded. Audio and transcripts stay on your device.
 
 Cargo fetches [burn-gguf](https://github.com/boondocklabs/burn-gguf) and its
-vendored Burn and CubeCL patches from the same commit on `main`. The root
+vendored Burn and CubeCL patches from the same commit on the [`wasm` branch](https://github.com/boondocklabs/burn-gguf/tree/wasm). The root
 `Cargo.lock` pins that commit. No sibling checkout is required. To update
 the pinned revision, run `cargo update -p burn-gguf` and rebuild
 with `trunk build`.
@@ -166,6 +166,11 @@ normalization parameters use dense f32. CPU inference uses dense f32 throughout.
 For example, the 16,384 × 1,024 token embedding takes 9 MiB in Q4_K or
 17 MiB in Q8_0, compared with 64 MiB in f32. Budget additional memory for
 the input file, browser/Wasm copies, temporary tensors and GPU buffers.
+
+On adapters without subgroup support, Nano uses a direct CubeCL kernel for
+attention scores and weighted values. This avoids incorrect batched matrix
+products observed on iPhone WebGPU. Packed weights and decoder replay stay
+enabled.
 
 ## WebGPU decoder replay
 

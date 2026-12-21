@@ -852,7 +852,7 @@ dependencies = [
 [[package]]
 name = "burn-dispatch"
 version = "0.23.0-pre.3"
-source = "git+https://github.com/boondocklabs/burn-gguf.git?branch=main#979cf0f4577879158f7707f2cd76ab2360d3bcc7"
+source = "git+https://github.com/boondocklabs/burn-gguf.git?branch=wasm#1713ae5999d938c0d3bccb1457d2ddc5fb22804b"
 dependencies = [
  "burn-autodiff",
  "burn-backend",
@@ -908,7 +908,7 @@ dependencies = [
 [[package]]
 name = "burn-gguf"
 version = "0.1.0"
-source = "git+https://github.com/boondocklabs/burn-gguf.git?branch=main#979cf0f4577879158f7707f2cd76ab2360d3bcc7"
+source = "git+https://github.com/boondocklabs/burn-gguf.git?branch=wasm#1713ae5999d938c0d3bccb1457d2ddc5fb22804b"
 dependencies = [
  "anyhow",
  "burn",
@@ -1734,7 +1734,7 @@ dependencies = [
 [[package]]
 name = "cubecl"
 version = "0.12.0-pre.3"
-source = "git+https://github.com/boondocklabs/burn-gguf.git?branch=main#979cf0f4577879158f7707f2cd76ab2360d3bcc7"
+source = "git+https://github.com/boondocklabs/burn-gguf.git?branch=wasm#1713ae5999d938c0d3bccb1457d2ddc5fb22804b"
 dependencies = [
  "cubecl-core",
  "cubecl-cpu",
@@ -2084,7 +2084,7 @@ dependencies = [
 [[package]]
 name = "cubecl-runtime"
 version = "0.12.0-pre.3"
-source = "git+https://github.com/boondocklabs/burn-gguf.git?branch=main#979cf0f4577879158f7707f2cd76ab2360d3bcc7"
+source = "git+https://github.com/boondocklabs/burn-gguf.git?branch=wasm#1713ae5999d938c0d3bccb1457d2ddc5fb22804b"
 dependencies = [
  "bytemuck",
  "cfg-if",
@@ -2197,7 +2197,7 @@ dependencies = [
 [[package]]
 name = "cubecl-wgpu"
 version = "0.12.0-pre.3"
-source = "git+https://github.com/boondocklabs/burn-gguf.git?branch=main#979cf0f4577879158f7707f2cd76ab2360d3bcc7"
+source = "git+https://github.com/boondocklabs/burn-gguf.git?branch=wasm#1713ae5999d938c0d3bccb1457d2ddc5fb22804b"
 dependencies = [
  "ash",
  "bytemuck",
@@ -3401,7 +3401,7 @@ dependencies = [
 [[package]]
 name = "gguf-rs"
 version = "0.1.8"
-source = "git+https://github.com/boondocklabs/burn-gguf.git?branch=main#979cf0f4577879158f7707f2cd76ab2360d3bcc7"
+source = "git+https://github.com/boondocklabs/burn-gguf.git?branch=wasm#1713ae5999d938c0d3bccb1457d2ddc5fb22804b"
 dependencies = [
  "anyhow",
  "byteorder",
