@@ -256,3 +256,6 @@ impl DraftSession {
         serde_json::to_string(&result).map_err(error)
     }
 }
+
+#[cfg(all(feature = "webgpu", target_arch = "wasm32"))]
+mod online_eval;

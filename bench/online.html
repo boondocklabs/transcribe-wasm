@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Online CTC evaluation</title>
+<style>
+body {font: 17px system-ui;max-width: 48rem;margin: 10vh auto;padding: 1rem}
+progress {width: 100%}
+pre {line-height: 1.7;white-space:pre-wrap}
+</style>
+<h1>Paired draft evaluation</h1>
+<progress></progress>
+<pre>Loading WebGPU…</pre>
+<a hidden download="scores.jsonl">Save per-utterance metrics</a>
+<script type="module">
+const worker = new Worker('./online.js', {type:'module'});
+const bar = document.querySelector('progress');
+const output = document.querySelector('pre');
+const save = document.querySelector('a');
+const rows = [];
+function finish(message) {
+    worker.terminate();
+    output.textContent += '\n'+message;
+    if (!rows.length) return;
+    save.href = URL.createObjectURL(new Blob(rows.map(r=>JSON.stringify(r)+'\n'), {type:'application/x-ndjson'}));
+    save.hidden = false;
+}
+worker.onerror = e=>finish(e.message);
+worker.onmessage = ({data})=>{
+    if (data.done) return finish(data.error || 'Finished');
+    rows.push(data);
+    bar.max=data.count;
+    bar.value=rows.length;
+    const pct = x=>(100*x).toFixed(2)+'%';
+    const words = rows.reduce((s,r)=>s+r.words,0);
+    output.textContent=rows.length+' / '+bar.max+' utterances\n\n'+['Frozen','Online'].map((name,i)=>{
+        const total = key=>rows.reduce((s,r)=>s+r.pair[i][key],0);
+        return name+'   Raw WER '+pct(total('raw')/words)+'   Preview WER '+pct(total('preview')/words)
+            +'   Accepted '+pct(total('accepted')/total('tokens'));
+    }).join('\n');
+};
+</script>
