@@ -56,6 +56,7 @@ struct App {
     gpu: bool,
     model: Model,
     clean: bool,
+    online: bool,
     pause: u32,
     id: u32,
     base: usize,
@@ -76,6 +77,7 @@ impl Default for App {
             gpu: Reflect::has(&window().navigator(), &"gpu".into()).unwrap_or(false),
             model: Model::Q4K,
             clean: false,
+            online: element::<web_sys::HtmlInputElement>("online").checked(),
             pause: 1000,
             id: 0,
             base: 0,
@@ -294,6 +296,11 @@ impl App {
             return;
         }
         if data["ready"] == true {
+            controls::disabled("online", data["online"] != true);
+            if data["online"] != true {
+                self.online = false;
+            }
+            label("onlineState", "");
             el("light").set_class_name("on");
             label(
                 "status",
@@ -323,6 +330,17 @@ impl App {
             return;
         }
         if data["id"].as_u64() != Some(self.id as u64) {
+            return;
+        }
+        if let Some(step) = data["update"]["step"].as_u64() {
+            label("onlineState", &format!(" · {step} updates"));
+            return;
+        }
+        if let Some(err) = data["updateError"].as_str() {
+            warn(err);
+            return;
+        }
+        if data.get("frozen").is_some() || data["skipped"] == true {
             return;
         }
         if let Some(text) = data["preview"].as_str() {
@@ -417,13 +435,14 @@ impl App {
     fn configure_stream(&mut self, action: &str) {
         let code = select("language").value();
         let lang = (!code.is_empty()).then_some(code);
-        self.post(json!({"vadAction":action,"id":self.id,"language":lang,"clean":self.clean,"pauseMs":self.pause,"iosGpu":self.gpu && mic::is_ios()}));
+        self.post(json!({"vadAction":action,"id":self.id,"language":lang,"clean":self.clean,"online":self.online && self.gpu,"pauseMs":self.pause,"iosGpu":self.gpu && mic::is_ios()}));
     }
 
     fn open(&mut self) {
         if self.phase != Phase::Muted {
             return;
         }
+        label("onlineState", "");
         self.id += 1;
         let id = self.id;
         let worker = self.worker.clone().unwrap_throw();

@@ -143,14 +143,14 @@ impl Transcriber {
         mode: TranscriptMode,
         proposal: &[u32],
         width: usize,
-    ) -> Result<serde_json::Value, JsError> {
+    ) -> Result<(serde_json::Value, Vec<u32>), JsError> {
         let (timed, verified) = self
             .0
             .transcribe_timed_with_draft_async(pcm, language, mode, proposal, width)
             .await
             .map_err(error)?;
         let mut output = serde_json::to_value(timed).map_err(error)?;
-        if let Some(v) = verified {
+        if let Some(v) = &verified {
             // Count distinct token positions separately from speculative work.
             // A rejected batch may present the same candidate several times.
             output["verification"] = serde_json::json!({
@@ -167,7 +167,7 @@ impl Transcriber {
                 "low_acceptance": v.low_acceptance,
             });
         }
-        Ok(output)
+        Ok((output, verified.map(|v| v.ids).unwrap_or_default()))
     }
 }
 #[wasm_bindgen]
@@ -243,7 +243,7 @@ impl DraftSession {
                 width,
             )
             .await?;
-        Ok(result.to_string())
+        Ok(result.0.to_string())
     }
 
     /// Consume the session and re-encode the original utterance with full context.

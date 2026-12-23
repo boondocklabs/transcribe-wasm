@@ -9,7 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = ["webgpu"]
-webgpu = ["burn-gguf/webgpu"]
+webgpu = ["burn-gguf/online"]
 
 [dependencies]
 anyhow = "1"

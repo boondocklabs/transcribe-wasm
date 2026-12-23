@@ -71,6 +71,7 @@ pub fn install() {
             select("source").set_value(app.model.name());
             file().set_hidden(!matches!(app.model, Model::Local(_)));
             clean().set_checked(app.clean);
+            element::<HtmlInputElement>("online").set_checked(app.online);
             select("pauseMs").set_value(&app.pause.to_string());
             select("backend").set_value(if app.gpu { "webgpu" } else { "cpu" });
         });
@@ -96,7 +97,13 @@ pub fn install() {
         dialog().close();
         let finish = with(|app| {
             let pause = select("pauseMs").value().parse().unwrap_or(1000);
-            let changed = app.clean != clean().checked() || app.pause != pause;
+            let online = element::<HtmlInputElement>("online").checked() && gpu;
+            let changed =
+                app.online != online || app.clean != clean().checked() || app.pause != pause;
+            app.online = online;
+            if !online {
+                label("onlineState", "");
+            }
             app.clean = clean().checked();
             app.pause = pause;
             if app.worker.is_none() || app.model != chosen || app.gpu != gpu {

@@ -50,8 +50,18 @@ fn send(value: Value) {
     post(&JSON::parse(&value.to_string()).expect("serialized worker event"));
 }
 
+fn comparison_limit(data: &JsValue, online: bool) -> usize {
+    if !online {
+        return 0;
+    }
+    get(data, "compareDraft")
+        .as_f64()
+        .unwrap_or_default()
+        .clamp(0., 32.) as usize
+}
+
 struct Utterance {
-    proposal: Vec<u32>,
+    preview: Option<Preview>,
     segment: Segment,
     language: Option<String>,
     clean: Option<bool>,
@@ -61,10 +71,16 @@ const CHUNK: usize = 320 * 16;
 struct Preview {
     draft: crate::SharedDraftStream,
     consumed: usize,
+    shadow: Option<crate::SharedDraftStream>,
+    generation: u32,
 }
 struct Stream {
     preview: Option<Preview>,
     previews_enabled: bool,
+    #[cfg(feature = "webgpu")]
+    adapter: Option<burn_gguf::model::transcribe::Adapter>,
+    compare: usize,
+    generation: u32,
     id: u32,
     pause: u32,
     language: Option<String>,
@@ -77,13 +93,9 @@ struct Stream {
 
 impl Stream {
     fn enqueue(&mut self, segment: Segment) {
-        let proposal = self
-            .preview
-            .take()
-            .map(|p| p.draft.proposal_ids().to_vec())
-            .unwrap_or_default();
+        let preview = self.preview.take();
         self.queue.push_back(Utterance {
-            proposal,
+            preview,
             segment,
             language: self.language.clone(),
             clean: self.clean,
@@ -170,8 +182,12 @@ impl SpeechWorker {
                 Transcriber::new(gguf)?
             };
             let block = model.draft_block();
+            #[cfg(feature = "webgpu")]
+            let supports = model.0.supports_online();
+            #[cfg(not(feature = "webgpu"))]
+            let supports = false;
             self.model.replace(Some(Rc::new(model)));
-            return Ok(json!({"ready":true,"draftBlock":block}));
+            return Ok(json!({"ready":true,"draftBlock":block,"online":supports}));
         }
         let wav = bytes(get(data, "wav")).await?;
         let text = self
@@ -189,7 +205,18 @@ impl SpeechWorker {
         let mut slot = self.stream.borrow_mut();
         if action == "start" {
             let previews_enabled = self.model()?.draft_block().is_some();
+            let online = get(data, "online").as_bool().unwrap_or_default();
+            #[cfg(feature = "webgpu")]
+            let online = online && self.model()?.0.supports_online();
             *slot = Some(Stream {
+                #[cfg(feature = "webgpu")]
+                adapter: if online {
+                    Some(self.model()?.0.new_adapter().map_err(crate::error)?)
+                } else {
+                    None
+                },
+                compare: comparison_limit(data, online),
+                generation: 0,
                 preview: None,
                 previews_enabled,
                 id,
@@ -221,6 +248,20 @@ impl SpeechWorker {
                 // utterance is still decoding. Keep the timeline cursor.
                 if let Some(segment) = stream.audio.finish() {
                     stream.enqueue(segment);
+                }
+                #[cfg(feature = "webgpu")]
+                {
+                    let online = get(data, "online").as_bool().unwrap_or_default();
+                    let online = online && self.model()?.0.supports_online();
+                    if online != stream.adapter.is_some() {
+                        stream.adapter = if online {
+                            Some(self.model()?.0.new_adapter().map_err(crate::error)?)
+                        } else {
+                            None
+                        };
+                        stream.generation += 1;
+                        stream.compare = comparison_limit(data, online);
+                    }
                 }
                 stream.detector = VoiceDetector::new();
                 stream.language = get(data, "language").as_string();
@@ -261,10 +302,26 @@ impl SpeechWorker {
                     let Ok(model) = self.model() else {
                         return false;
                     };
-                    let Ok(draft) = model.0.shared_draft_stream(CHUNK / 16) else {
+                    let Ok(mut draft) = model.0.shared_draft_stream(CHUNK / 16) else {
                         return false;
                     };
-                    Preview { draft, consumed: 0 }
+                    #[cfg(feature = "webgpu")]
+                    if let Some(a) = &s.adapter {
+                        if draft.attach_adapter(a).is_err() {
+                            return false;
+                        }
+                    }
+                    let shadow = if s.compare > 0 {
+                        model.0.shared_draft_stream(CHUNK / 16).ok()
+                    } else {
+                        None
+                    };
+                    Preview {
+                        draft,
+                        consumed: 0,
+                        shadow,
+                        generation: s.generation,
+                    }
                 }
             };
             (s.id, state, pcm, s.language.clone(), s.clean)
@@ -279,6 +336,9 @@ impl SpeechWorker {
         let result = async {
             let before = state.draft.proposal_ids().len();
             let draft = state.draft.push_async(&pcm).await?;
+            if let Some(shadow) = &mut state.shadow {
+                shadow.push_async(&pcm).await?;
+            }
             state.consumed += CHUNK;
             if current() && !draft.ids.is_empty() {
                 if state.draft.proposal_ids().len() != before {
@@ -289,6 +349,11 @@ impl SpeechWorker {
                         .draft
                         .decode_async(language.as_deref(), crate::mode(clean), 4)
                         .await?;
+                    if let Some(shadow) = &mut state.shadow {
+                        shadow
+                            .decode_async(language.as_deref(), crate::mode(clean), 4)
+                            .await?;
+                    }
                     if current() {
                         send(json!({"id":id,"preview":correction.text,"corrected":true}));
                     }
@@ -303,7 +368,7 @@ impl SpeechWorker {
             // during GPU readback, it is the oldest item in the empty-at-start queue.
             if let Some(sealed) = s.queue.front_mut() {
                 if result.is_ok() {
-                    sealed.proposal = state.draft.proposal_ids().to_vec();
+                    sealed.preview = Some(state);
                 }
                 return true;
             }
@@ -326,7 +391,7 @@ impl SpeechWorker {
             let (
                 id,
                 Utterance {
-                    proposal,
+                    preview,
                     segment,
                     language,
                     clean,
@@ -346,7 +411,10 @@ impl SpeechWorker {
             self.busy.set(true);
             send(json!({"id":id,"decoding":true}));
             let end = segment.start + segment.pcm.len();
-            let result = self.decode(&segment.pcm, language, clean, &proposal).await;
+            let proposal = preview.as_ref().map_or(&[][..], |p| p.draft.proposal_ids());
+            let result = self
+                .decode(&segment.pcm, language.clone(), clean, proposal)
+                .await;
             self.busy.set(false);
             if let Err(e) = &result {
                 let reason = message(e.clone()).to_ascii_lowercase();
@@ -362,10 +430,61 @@ impl SpeechWorker {
                 }
             }
             if self.stream.borrow().as_ref().is_some_and(|s| s.id == id) {
-                let mut event = result.unwrap_or_else(|e| json!({"error":message(e)}));
+                let (mut event, ids) =
+                    result.unwrap_or_else(|e| (json!({"error":message(e)}), vec![]));
+                let expected = event["text"].clone();
                 event["id"] = json!(id);
                 event["segment"] = json!([segment.start, end]);
                 send(event);
+                #[cfg(feature = "webgpu")]
+                if let Some(p) = preview
+                    && !ids.is_empty()
+                    && self
+                        .stream
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|s| s.adapter.is_some() && s.generation == p.generation)
+                {
+                    self.busy.set(true);
+                    if let Some(shadow) = p.shadow {
+                        if let Some(s) = self.stream.borrow_mut().as_mut() {
+                            s.compare = s.compare.saturating_sub(1);
+                        }
+                        let reference = burn_gguf::model::transcribe::Correction {
+                            ids: ids.clone(),
+                            ..Default::default()
+                        };
+                        if let Ok((frozen, _)) = self
+                            .decode(&segment.pcm, language, clean, shadow.proposal_ids())
+                            .await
+                        {
+                            send(json!({
+                                "vad":true,"id":id,"frozen":frozen["verification"],
+                                "raw":[reference.ordered_matches(p.draft.raw_ids()),
+                                       reference.ordered_matches(shadow.raw_ids())],
+                                "changed":p.draft.raw_ids()!=shadow.raw_ids(),
+                                "same":expected==frozen["text"]
+                            }));
+                        }
+                    }
+                    let update = p.draft.adapt(&ids, segment.pcm.len()).await;
+                    self.busy.set(false);
+                    if let Some(s) = self
+                        .stream
+                        .borrow_mut()
+                        .as_mut()
+                        .filter(|s| s.id == id && s.generation == p.generation)
+                    {
+                        match update {
+                            Ok(Some((a, stats))) => {
+                                s.adapter = Some(a);
+                                send(json!({"vad":true,"id":id,"update":stats}));
+                            }
+                            Ok(None) => send(json!({"vad":true,"id":id,"skipped":true})),
+                            Err(e) => send(json!({"vad":true,"id":id,"updateError":e.to_string()})),
+                        }
+                    }
+                }
             }
         }
     }
@@ -376,11 +495,11 @@ impl SpeechWorker {
         language: Option<String>,
         clean: Option<bool>,
         proposal: &[u32],
-    ) -> Result<Value, JsValue> {
+    ) -> Result<(Value, Vec<u32>), JsValue> {
         let result = self
             .decode_once(pcm, language.clone(), clean, proposal)
             .await?;
-        if !result["text"]
+        if !result.0["text"]
             .as_str()
             .is_some_and(crate::repetition::stuck)
         {
@@ -390,7 +509,7 @@ impl SpeechWorker {
         let retry = self
             .decode_once(pcm, language, Some(!clean.unwrap_or(false)), &[])
             .await?;
-        if retry["text"]
+        if retry.0["text"]
             .as_str()
             .is_none_or(|s| s.trim().is_empty() || crate::repetition::stuck(s))
         {
@@ -405,7 +524,7 @@ impl SpeechWorker {
         language: Option<String>,
         clean: Option<bool>,
         proposal: &[u32],
-    ) -> Result<Value, JsValue> {
+    ) -> Result<(Value, Vec<u32>), JsValue> {
         let model = self.model()?;
         match model
             .timed_proposal(pcm, language.as_deref(), crate::mode(clean), proposal, 4)
@@ -422,7 +541,7 @@ impl SpeechWorker {
                     return Err(err);
                 }
                 let text = model.transcribe(pcm, language, clean).await?;
-                Ok(json!({"text":text,"textOnly":true}))
+                Ok((json!({"text":text,"textOnly":true}), vec![]))
             }
         }
     }

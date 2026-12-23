@@ -58,6 +58,35 @@ decode to the captured greedy graph. The next utterance gets a fresh trial.
 `low_acceptance` identifies a threshold exit, and `greedy_tail` counts
 tokens generated after switching, including when the draft runs out.
 
+### Online draft adaptation
+
+On WebGPU with a timed dual checkpoint, enable **Learn from final
+transcripts** in Settings. The option starts off. Turning it off or ending
+the mic session discards the adapter. No checkpoint is written. An update
+counter appears in Settings.
+
+The original Nano teacher stays frozen. Burn trains rank-8 LoRA factors
+for Q, K, V, attention output and both feed-forward down projections in
+each of the twelve draft blocks, plus the vocabulary CTC projection.
+The worker sends the final text first, then uses its decoder token IDs
+as CTC targets. Errors in that text can become training errors. Manual
+edits do not change the targets.
+
+Training replays one block at a time with the streaming attention mask.
+The worker queues incoming audio during the update, so the next preview
+can be delayed. Updates require a verified proposal, a feasible CTC
+target and at most 160 draft frames (12.8 seconds). They are skipped if
+the preview and endpoint differ by more than three chunks.
+
+For a paired test, send `online: true` and `compareDraft: 10` with
+the worker's `start` message. This runs a frozen stream on the same
+chunks for up to ten comparisons (maximum 32), adding extra inference
+time. Compare the segment's `verification` with the following `frozen`
+event. Both are measured before training on that segment. The `raw`
+array counts ordered matches against the verified tokens for the adapted
+and frozen raw CTC outputs, respectively. The `update` event reports
+CTC loss before the step, elapsed milliseconds and active encoder blocks.
+
 ### Dual encoder checkpoint
 
 With the optional `cohere_asr_v2.ctc.encoder_block_count` field the worker
