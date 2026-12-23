@@ -11,9 +11,12 @@ pre {line-height: 1.7;white-space:pre-wrap}
 <pre>Loading WebGPU…</pre>
 <a hidden download="scores.jsonl">Save per-utterance metrics</a>
 <script type="module">
-const variants = new URL(location.href).searchParams.has('variants');
-const arms = variants ? ['Frozen','Quarter rate','KL regularized','Head only'] : ['Frozen','Online'];
-const worker = new Worker(variants ? './online.js?variants' : './online.js', {type:'module'});
+const params = new URL(location.href).searchParams;
+const batches = params.has('batches');
+const variants = params.has('variants');
+const arms = batches ? ['Frozen','Head 1','Head 4','Head 4 KL','Head 8','Head 8 KL']
+    : variants ? ['Frozen','Quarter rate','KL regularized','Head only'] : ['Frozen','Online'];
+const worker = new Worker(batches ? './online.js?batches' : variants ? './online.js?variants' : './online.js', {type:'module'});
 const bar = document.querySelector('progress');
 const output = document.querySelector('pre');
 const save = document.querySelector('a');

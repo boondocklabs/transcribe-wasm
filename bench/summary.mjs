@@ -4,7 +4,9 @@ import fs from 'node:fs';
 const rows = fs.readFileSync(process.argv[2], 'utf8').split('\n')
     .filter(s=>s.startsWith('{')).map(s=>JSON.parse(s)).filter(x=>x.pair)
     .sort((a,b)=>a.index-b.index);
-const arms = rows[0]?.pair.length===4 ? ['frozen','quarter','kl','head'] : ['frozen','online'];
+const batches = rows[0]?.pair.length===6;
+const arms = batches ? ['frozen','head1','b4','b4kl','b8','b8kl']
+    : rows[0]?.pair.length===4 ? ['frozen','quarter','kl','head'] : ['frozen','online'];
 if (!rows.length || new Set(rows.map(r=>r.id)).size !== rows.length ||
     rows.some((r,i)=>r.index!==i+1 || r.pair.length!==arms.length)) {
     throw Error('Missing or duplicate utterance or inconsistent run');
@@ -12,6 +14,20 @@ if (!rows.length || new Set(rows.map(r=>r.id)).size !== rows.length ||
 const keys = ['accepted','tokens','raw','preview','final','matches','raw_matches','fallback','passes'];
 const sum = (xs,f)=>xs.reduce((n,x)=>n+Number(f(x)),0);
 const updates = r=>r.updates || [r.update];
+if (batches) {
+    if (rows.length!==rows[0].count) throw Error('Incomplete minibatch run');
+    for (const row of rows) {
+        for (const [i,size] of [1,4,4,8,8].entries()) {
+            const step = row.updates[i];
+            const last = row.index===rows.length;
+            const expected = last ? Math.ceil(row.index/size) : Math.floor(row.index/size);
+            const applied = row.index%size===0 ? size : last ? row.index%size : 0;
+            if (step.active_blocks!==0 || step.step!==expected || step.applied!==applied) {
+                throw Error('Unexpected head update for '+arms[i+1]+' at '+row.index);
+            }
+        }
+    }
+}
 
 function metrics(xs,i) {
     const words=sum(xs,x=>x.words);
@@ -35,11 +51,12 @@ for (const [i,name] of arms.entries()) {
     if (i===0) continue;
     const steps = rows.map(x=>updates(x)[i-1]).filter(Boolean);
     const ms=steps.map(x=>x.ms).sort((a,b)=>a-b);
-    console.log(name,'steps',steps.length,'all blocks',steps.filter(x=>x.active_blocks===12).length,
-        'mean update ms',Math.round(sum(steps,x=>x.ms)/steps.length),'median ms',ms[Math.floor(ms.length/2)]);
+    console.log(name,'steps',steps.filter(x=>(x.applied??1)>0).length,'all blocks',steps.filter(x=>x.active_blocks===12).length,
+        'mean training ms per clip',Math.round(sum(steps,x=>x.ms)/steps.length),'median ms',ms[Math.floor(ms.length/2)]);
 }
 if (process.argv[3]) {
     const fields=['step','loss','penalty','active_blocks','ms'];
+    if (batches) fields.push('applied');
     const header=['clip','utterance_id','reference_words','same_final_ids',...arms.flatMap((name,i)=>
         [...keys,...(i?fields:[])].map(key=>name+'_'+key))];
     const lines=rows.map(r=>[r.index,r.id,r.words,r.same,...r.pair.flatMap((p,i)=>[

@@ -88,3 +88,40 @@ an early switch to greedy on clip 85. Head-only tuning improved acceptance
 on 26 clips and tied on the rest. It still required three additional
 passes in aggregate. None of the adaptations reduced raw or preview WER
 on this speaker in this order. Decoder passes exclude training time.
+
+## Head-only minibatches on speaker 4446
+
+Open `online.html?batches` with the same files and run the summary script
+on the completed download. The six arms share frozen acoustic features and
+reuse verification only for identical proposals on the same audio prefix.
+Decoder passes are logical counts per arm. Shared execution precludes
+comparing end-to-end wall times here.
+
+Each rank-8 adapter trains only the CTC projection at a fixed learning
+rate of 0.04. Each clip contributes its own teacher-token-normalized
+gradient. The regularized arms add KL(frozen || adapted) over the full
+CTC distribution including blank at weight 1. Average the detached gradients
+before clipping and applying SGD. All arms score the clip before training.
+Batch 4 makes 25 updates. Batch 8 makes 12 full updates and flushes four
+examples after scoring the last clip. In the CSV, applied is the number of
+examples in the update (zero while accumulating), and ms measures training
+work for that clip.
+
+[Per-utterance results](results/4446-batches.csv). Frozen and batch 1
+reproduced every per-clip decoding metric from the previous comparison.
+All arms returned identical final IDs on every clip (24 errors, 1.69% WER).
+
+| Head batch | KL | Accepted / 2,058 | Raw errors / 1,420 | Preview errors / 1,420 | Passes |
+|---|---|---:|---:|---:|---:|
+| Frozen | — | 964 | 160 | 69 | 1,099 |
+| 1 | Off | 990 | 169 | 72 | 1,102 |
+| 4 | Off | 973 | 162 | 70 | 1,100 |
+| 4 | On | 969 | 162 | 70 | 1,099 |
+| 8 | Off | 964 | 161 | 69 | 1,099 |
+| 8 | On | 964 | 161 | 69 | 1,099 |
+
+Batch 4 gained one accepted token each on nine clips (five with KL).
+Batch 8 tied frozen acceptance on all clips. Neither batch size reduced
+decoder passes or word errors. KL raised mean training work per clip
+from 16 ms to 47–48 ms. At fixed learning rate, larger batches also make
+fewer optimizer steps. These results apply to a single speaker and order.
