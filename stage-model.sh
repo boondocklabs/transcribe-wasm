@@ -15,7 +15,10 @@ stage_model() {
     mv "$html.tmp" "$html"
 }
 
-model=${NANO_MODEL:-models/nano-q4_k.gguf}
+model=${NANO_MODEL:-models/nano-dual-timed-q4_k.gguf}
+if [ -z "${NANO_MODEL:-}" ] && [ ! -f "$model" ]; then
+    model=models/nano-q4_k.gguf
+fi
 if [ -f "$model" ]; then
     stage_model "$model" model.gguf q4
 elif [ -n "${NANO_MODEL:-}" ]; then

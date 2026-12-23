@@ -3,15 +3,15 @@
 **Live demo** · <https://boondocklabs.github.io/transcribe-wasm/>
 
 Run [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)
-locally in your browser. The demo loads [Q4_K](https://boondocklabs.github.io/transcribe-wasm/model.gguf)
-by default. Open settings to switch to
+locally in your browser. The demo loads [dual-encoder Q4_K](https://boondocklabs.github.io/transcribe-wasm/model.gguf)
+by default for streaming CTC previews and timestamped final transcription.
+See the [model notes](MODEL.md) for the checkpoint and license. Open settings to switch to
 [Q8_0](https://boondocklabs.github.io/transcribe-wasm/nano-q8_0.gguf).
 Only the selected model is downloaded. Audio and transcripts stay on your device.
 
-The `nano-wasm-draft` branch pins [Burn-GGUF](https://github.com/boondocklabs/burn-gguf/tree/nano-wasm-draft)
+The app pins [Burn-GGUF](https://github.com/boondocklabs/burn-gguf/tree/nano-wasm-draft)
 and its vendored Burn and CubeCL patches to the same Git revision.
-Cargo fetches them automatically. The public demo and public
-Q4_K/Q8_0 checkpoints do not include this experimental drafting feature.
+Cargo fetches them automatically. The optional Q8_0 model supports final transcription without CTC previews.
 
 ## Live CTC preview
 
@@ -95,7 +95,7 @@ CTC loss before the step, elapsed milliseconds and active encoder blocks.
 With the optional `cohere_asr_v2.ctc.encoder_block_count` field the worker
 can use tuned lower blocks for live drafting while the endpoint pass and
 word alignment use the unchanged original encoder. The model must include
-both sets of lower weights. On this branch load the local file via Settings
+both sets of lower weights. For local testing load the local file via Settings
 or start the server with
 
 ```sh
@@ -121,7 +121,8 @@ mic audio and transcripts never enter this cache.
 
 Run `trunk serve` in this directory and open the URL printed by Trunk
 in Chrome. The server binds only to the loopback interface. It serves the
-built package and reads `models/nano-q4_k.gguf` by default. Set `NANO_MODEL`
+built package and reads `models/nano-dual-timed-q4_k.gguf` by default,
+falling back to `models/nano-q4_k.gguf`. Set `NANO_MODEL`
 to an alternate absolute path or choose a GGUF in the settings menu.
 To enable the hosted Q8_0 option locally, save its download as
 `models/nano-q8_0.gguf` before running Trunk.
@@ -227,7 +228,9 @@ with Q4_K and Q8_0 matrices, retaining CTC alignment in both files.
 
 Each run saves the pair, checksums and Apache-2.0 license in a versioned
 GitHub release, then deploys the site. Later app builds reuse the latest
-model release. The published [SHA256SUMS](https://boondocklabs.github.io/transcribe-wasm/SHA256SUMS)
+model release for Q8_0. The default Q4_K is pinned separately in
+`.github/workflows/pages.yml` to the trained dual-encoder release.
+Converting stock weights does not retrain or replace the drafter. The published [SHA256SUMS](https://boondocklabs.github.io/transcribe-wasm/SHA256SUMS)
 uses the filenames served by Pages. To update the sources, edit `HF_REV`,
 the checkpoint checksum and `BURN_REV` in `.github/workflows/models.yml`.
 

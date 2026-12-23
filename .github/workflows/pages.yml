@@ -50,12 +50,18 @@ jobs:
         run: |
           tag=$(gh release list --exclude-drafts --json tagName --jq '[.[] | .tagName | select(startswith("nano-models-"))][0] // empty')
           test -n "$tag"
-          gh release download "$tag" --pattern 'nano-*.gguf' --pattern SHA256SUMS --dir models
+          gh release download "$tag" --pattern nano-q8_0.gguf --pattern SHA256SUMS --dir models
+          grep -E '^[0-9a-f]{64}  nano-q8_0\.gguf$' models/SHA256SUMS > models/q8.sha
+          gh release download nano-dual-q4-k-v1 --pattern nano-dual-timed-q4_k.gguf --dir models
+          echo '889e8e95644433ab637cfa3ce6fc384b3229cdb5dcc29fb21d92ce65efcee681  nano-dual-timed-q4_k.gguf' > models/SHA256SUMS
+          cat models/q8.sha >> models/SHA256SUMS
           (cd models && sha256sum -c SHA256SUMS)
       - name: Build demo with versioned model metadata
         run: |
           trunk build --release --public-url ./
-          sed 's/nano-q4_k.gguf/model.gguf/' models/SHA256SUMS > dist/SHA256SUMS
+          sed 's/nano-dual-timed-q4_k\.gguf/model.gguf/' models/SHA256SUMS > dist/SHA256SUMS
+          (cd dist && sha256sum -c SHA256SUMS)
+          cp MODEL.md dist/
           cp LICENSE dist/LICENSE.txt
       - uses: actions/upload-pages-artifact@v5
         with:
