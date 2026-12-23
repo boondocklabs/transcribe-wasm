@@ -97,6 +97,14 @@ impl Segmenter {
         }
     }
 
+    /// Read a complete chunk without removing audio needed at the endpoint.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub fn preview(&self, offset: usize, len: usize) -> Option<Vec<f32>> {
+        let end = offset.checked_add(len)?;
+        (self.active && end <= self.buffer.len())
+            .then(|| self.buffer.range(offset..end).copied().collect())
+    }
+
     fn emit(&mut self, end: usize) -> Option<Segment> {
         let start = self.cursor - self.buffer.len();
         self.active = false;
@@ -214,4 +222,16 @@ mod tests {
         assert_eq!(next.start, LIMIT);
         assert_eq!(next.pcm.len(), 2300 * 256 - LIMIT);
     }
+}
+
+#[test]
+fn preview_keeps_endpoint_audio() {
+    let mut s = Segmenter::default();
+    s.push(&[0.; 256], false, 16, 640);
+    assert!(s.preview(0, 256).is_none());
+    s.push(&[1.; 256], true, 0, 640);
+    assert_eq!(s.preview(256, 256).unwrap(), [1.; 256]);
+    assert!(s.preview(512, 256).is_none());
+    assert_eq!(s.finish().unwrap().pcm.len(), 512);
+    assert!(s.preview(0, 256).is_none());
 }

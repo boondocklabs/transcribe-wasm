@@ -12,7 +12,8 @@ default = ["webgpu"]
 webgpu = ["burn-gguf/webgpu"]
 
 [dependencies]
-burn-gguf = { git = "https://github.com/boondocklabs/burn-gguf.git", branch = "wasm", default-features = false, features = ["speech"] }
+anyhow = "1"
+burn-gguf = { path = "../burn-gguf-ctc-cpu", default-features = false, features = ["speech"] }
 wasm-bindgen = "=0.2.129"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
@@ -29,9 +30,9 @@ strip = "symbols"
 panic = "abort"
 
 [patch."https://github.com/tracel-ai/cubecl"]
-cubecl = { git = "https://github.com/boondocklabs/burn-gguf.git", branch = "wasm" }
-cubecl-runtime = { git = "https://github.com/boondocklabs/burn-gguf.git", branch = "wasm" }
-cubecl-wgpu = { git = "https://github.com/boondocklabs/burn-gguf.git", branch = "wasm" }
+cubecl = { path = "../burn-gguf-ctc-cpu/vendor/cubecl" }
+cubecl-runtime = { path = "../burn-gguf-ctc-cpu/vendor/cubecl-runtime" }
+cubecl-wgpu = { path = "../burn-gguf-ctc-cpu/vendor/cubecl-wgpu" }
 
 [patch."https://github.com/tracel-ai/burn.git"]
-burn-dispatch = { git = "https://github.com/boondocklabs/burn-gguf.git", branch = "wasm" }
+burn-dispatch = { path = "../burn-gguf-ctc-cpu/vendor/burn-dispatch" }

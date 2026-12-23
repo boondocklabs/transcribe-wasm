@@ -8,11 +8,32 @@ by default. Open settings to switch to
 [Q8_0](https://boondocklabs.github.io/transcribe-wasm/nano-q8_0.gguf).
 Only the selected model is downloaded. Audio and transcripts stay on your device.
 
-Cargo fetches [burn-gguf](https://github.com/boondocklabs/burn-gguf) and its
-vendored Burn and CubeCL patches from the same commit on the [`wasm` branch](https://github.com/boondocklabs/burn-gguf/tree/wasm). The root
-`Cargo.lock` pins that commit. No sibling checkout is required. To update
-the pinned revision, run `cargo update -p burn-gguf` and rebuild
-with `trunk build`.
+This local `nano-wasm-draft` branch uses the sibling checkout
+`../burn-gguf-ctc-cpu` on the same branch, including its vendored Burn and
+CubeCL patches. Both checkouts are required. The public demo and public
+Q4_K/Q8_0 checkpoints do not include this experimental drafting feature.
+
+## Live CTC preview
+
+Use a joint GGUF with the vocabulary head **and its matching tuned lower
+encoder blocks**. Select the file in Settings or set `NANO_MODEL` before
+running Trunk. Open `/?muted` to wait for a click before requesting mic access.
+The status reads **Nano CTC** when the model contains the draft head.
+
+Earshot starts an utterance with buffered pre-roll. The worker feeds
+320 ms chunks to the lower encoder and shows new draft tokens. Every
+four chunks it runs the upper encoder on the accumulated rows and verifies
+up to four tokens per decoder pass. The preview can change anywhere.
+New tokens extend the latest revision. Pending endpoint work takes priority
+over previews. The final transcript uses the original full-context decode
+on the VAD-trimmed samples, with word times when supported. Only final
+text enters the editable transcript, copy and download.
+
+The worker's ready event includes `draftBlock` or null. Preview events
+contain `id`, cumulative `preview` text and optional `corrected: true`.
+Replace the preview on each event and clear it on the segment result.
+A preview error disables previews for that capture session while keeping
+the ordinary endpoint path available.
 
 ## Browser model cache
 
@@ -208,6 +229,30 @@ Pass model and WAV bytes as Uint8Array. Audio must be mono, 16 kHz and
 is a Float32Array in [-1, 1]. Omit the language for automatic detection.
 The optional third argument selects clean transcription when true and
 defaults to verbatim. Timed output requires an alignment-enabled checkpoint.
+
+### Streaming from PCM
+
+```js
+// Use an initialized Transcriber and a 16 kHz mono Float32Array.
+if (model.draftBlock !== undefined) {
+  const stream = model.startDraft(320, 'en', false);
+  for (let i = 0; i < pcm.length; i += 5120) {
+    const draft = JSON.parse(await stream.push(pcm.subarray(i, i + 5120)));
+    // draft.ids and draft.text are the raw cumulative CTC result.
+    console.log(stream.preview); // last correction plus new tokens
+    if ((i + 5120) % 20480 === 0 && draft.ids.length) {
+      console.log(JSON.parse(await stream.correct(4)).text);
+    }
+  }
+  console.log(JSON.parse(await stream.finish(4)).text);
+}
+```
+
+Await calls in order. Use full chunks except for an optional short last
+chunk. The session retains up to 35 s of PCM for full-context finalization.
+`finish` consumes the session. Call `free()` instead if cancelling.
+Width zero selects greedy decoding. For models without a draft head,
+use the ordinary transcription methods above.
 
 ## Verify
 

@@ -56,7 +56,15 @@ struct Utterance {
     clean: Option<bool>,
 }
 
+const CHUNK: usize = 320 * 16;
+struct Preview {
+    draft: crate::SharedDraftStream,
+    consumed: usize,
+    emitted: usize,
+}
 struct Stream {
+    preview: Option<Preview>,
+    previews_enabled: bool,
     id: u32,
     pause: u32,
     language: Option<String>,
@@ -69,6 +77,7 @@ struct Stream {
 
 impl Stream {
     fn enqueue(&mut self, segment: Segment) {
+        self.preview = None;
         self.queue.push_back(Utterance {
             segment,
             language: self.language.clone(),
@@ -155,8 +164,9 @@ impl SpeechWorker {
             } else {
                 Transcriber::new(gguf)?
             };
+            let block = model.draft_block();
             self.model.replace(Some(Rc::new(model)));
-            return Ok(json!({"ready":true}));
+            return Ok(json!({"ready":true,"draftBlock":block}));
         }
         let wav = bytes(get(data, "wav")).await?;
         let text = self
@@ -173,8 +183,10 @@ impl SpeechWorker {
     fn capture(&self, id: u32, action: &str, data: &JsValue) -> Result<(), JsValue> {
         let mut slot = self.stream.borrow_mut();
         if action == "start" {
-            self.model()?;
+            let previews_enabled = self.model()?.draft_block().is_some();
             *slot = Some(Stream {
+                preview: None,
+                previews_enabled,
                 id,
                 pause: get(data, "pauseMs")
                     .as_f64()
@@ -225,8 +237,85 @@ impl SpeechWorker {
         Ok(())
     }
 
+    // Process only complete chunks. A sealed segment always takes priority,
+    // and final decoding uses the VAD-trimmed PCM and existing timestamp path.
+    async fn preview(&self) -> bool {
+        let (id, mut state, pcm, language, clean) = {
+            let mut slot = self.stream.borrow_mut();
+            let Some(s) = slot.as_mut() else { return false };
+            if !s.previews_enabled || !s.queue.is_empty() || s.finished {
+                return false;
+            }
+            let offset = s.preview.as_ref().map_or(0, |p| p.consumed);
+            let Some(pcm) = s.audio.preview(offset, CHUNK) else {
+                return false;
+            };
+            let state = match s.preview.take() {
+                Some(prev) => prev,
+                None => {
+                    let Ok(model) = self.model() else {
+                        return false;
+                    };
+                    let Ok(draft) = model.0.shared_draft_stream(CHUNK / 16) else {
+                        return false;
+                    };
+                    Preview {
+                        draft,
+                        consumed: 0,
+                        emitted: 0,
+                    }
+                }
+            };
+            (s.id, state, pcm, s.language.clone(), s.clean)
+        };
+        self.busy.set(true);
+        let current = || {
+            self.stream
+                .borrow()
+                .as_ref()
+                .is_some_and(|s| s.id == id && s.queue.is_empty() && !s.finished)
+        };
+        let result = async {
+            let draft = state.draft.push_async(&pcm).await?;
+            state.consumed += CHUNK;
+            if current() && !draft.ids.is_empty() {
+                if draft.ids.len() != state.emitted {
+                    state.emitted = draft.ids.len();
+                    send(json!({"id":id,"preview":state.draft.proposal_text()?}));
+                }
+                if state.consumed.is_multiple_of(4 * CHUNK) {
+                    let correction = state
+                        .draft
+                        .decode_async(language.as_deref(), crate::mode(clean), 4)
+                        .await?;
+                    if current() {
+                        send(json!({"id":id,"preview":correction.text,"corrected":true}));
+                    }
+                }
+            }
+            Ok::<_, anyhow::Error>(())
+        }
+        .await;
+        self.busy.set(false);
+        if current()
+            && let Some(s) = self.stream.borrow_mut().as_mut()
+        {
+            match result {
+                Ok(()) => s.preview = Some(state),
+                Err(e) => {
+                    s.previews_enabled = false;
+                    send(json!({"id":id,"preview":"","previewError":e.to_string()}));
+                }
+            }
+        }
+        true
+    }
+
     async fn drain(&self) {
         loop {
+            if self.preview().await {
+                continue;
+            }
             let (
                 id,
                 Utterance {

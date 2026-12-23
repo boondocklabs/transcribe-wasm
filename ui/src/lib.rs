@@ -142,6 +142,15 @@ pub fn start() {
     controls::install();
     with(|app| {
         wave::schedule();
+        if window()
+            .location()
+            .search()
+            .ok()
+            .and_then(|query| web_sys::UrlSearchParams::new_with_str(&query).ok())
+            .is_some_and(|params| params.has("muted"))
+        {
+            app.auto_start = false;
+        }
         app.load();
     });
 }
@@ -165,6 +174,9 @@ impl App {
     fn phase(&mut self, phase: Phase) {
         use Phase::*;
         self.phase = phase;
+        if !matches!(phase, Live | Finishing) {
+            el("preview").set_hidden(true);
+        }
         el("loader").set_hidden(phase != Loading);
         el("timeline").set_hidden(phase == Loading);
         let live = phase == Live;
@@ -287,7 +299,11 @@ impl App {
                 "status",
                 &format!(
                     "{} · {}",
-                    self.model.name(),
+                    if data["draftBlock"].is_number() {
+                        "Nano CTC"
+                    } else {
+                        self.model.name()
+                    },
                     if self.gpu { "WebGPU" } else { "CPU" }
                 ),
             );
@@ -307,6 +323,19 @@ impl App {
             return;
         }
         if data["id"].as_u64() != Some(self.id as u64) {
+            return;
+        }
+        if let Some(text) = data["preview"].as_str() {
+            label("preview", text);
+            el("preview").set_hidden(text.is_empty());
+            el("preview").set_class_name(if data["corrected"] == true {
+                "corrected"
+            } else {
+                ""
+            });
+            if let Some(e) = data["previewError"].as_str() {
+                warn(&format!("Preview unavailable. {e}"));
+            }
             return;
         }
         if data["vad"] == true {
@@ -346,6 +375,7 @@ impl App {
             label("elapsed", &format!("Transcribing segment {}…", self.number));
             return;
         }
+        el("preview").set_hidden(true);
         if let Some(error) = data["error"].as_str() {
             warn(&format!("Segment {} failed. {error}", self.number));
         } else if let Some(text) = data["text"]

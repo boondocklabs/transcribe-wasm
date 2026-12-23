@@ -1,9 +1,11 @@
 //! Browser bindings for Cohere Transcribe 2 Nano GGUF checkpoints.
+use burn_gguf::model::transcribe::SharedDraftStream;
 use burn_gguf::{
     GgufLoader,
     burn::tensor::Device,
     model::transcribe::{TranscribeNano, TranscriptMode},
 };
+use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
 #[cfg(target_arch = "wasm32")]
@@ -52,7 +54,7 @@ fn wav(bytes: &[u8]) -> Result<Vec<f32>, JsError> {
 }
 
 #[wasm_bindgen]
-pub struct Transcriber(TranscribeNano);
+pub struct Transcriber(Rc<TranscribeNano>);
 
 #[wasm_bindgen]
 impl Transcriber {
@@ -62,6 +64,7 @@ impl Transcriber {
         console_error_panic_hook::set_once();
         let loader = GgufLoader::from_bytes(gguf).map_err(error)?;
         TranscribeNano::from_gguf(&loader, &Device::flex())
+            .map(Rc::new)
             .map(Self)
             .map_err(error)
     }
@@ -81,8 +84,31 @@ impl Transcriber {
             .await
             .map_err(error)?;
         TranscribeNano::from_gguf(&loader, &device)
+            .map(Rc::new)
             .map(Self)
             .map_err(error)
+    }
+
+    /// One-based encoder tap. Undefined for ordinary or timestamp-only GGUFs.
+    #[wasm_bindgen(getter,js_name=draftBlock)]
+    pub fn draft_block(&self) -> Option<usize> {
+        self.0.draft_block()
+    }
+
+    /// Create an independent, single-utterance stream without copying weights.
+    #[wasm_bindgen(js_name=startDraft)]
+    pub fn start_draft(
+        &self,
+        chunk_ms: usize,
+        language: Option<String>,
+        clean: Option<bool>,
+    ) -> Result<DraftSession, JsError> {
+        Ok(DraftSession {
+            stream: self.0.shared_draft_stream(chunk_ms).map_err(error)?,
+            pcm: Vec::new(),
+            language,
+            mode: mode(clean),
+        })
     }
 
     /// Normalized mono 16 kHz PCM. Omit language for automatic detection.
@@ -129,5 +155,49 @@ fn mode(clean: Option<bool>) -> TranscriptMode {
         TranscriptMode::Clean
     } else {
         TranscriptMode::Verbatim
+    }
+}
+
+#[wasm_bindgen]
+pub struct DraftSession {
+    stream: SharedDraftStream,
+    pcm: Vec<f32>,
+    language: Option<String>,
+    mode: TranscriptMode,
+}
+
+#[wasm_bindgen]
+impl DraftSession {
+    /// Push a full 16 kHz chunk or a short last chunk. Returns cumulative JSON.
+    pub async fn push(&mut self, pcm: &[f32]) -> Result<String, JsError> {
+        let draft = self.stream.push_async(pcm).await.map_err(error)?;
+        self.pcm.extend_from_slice(pcm);
+        serde_json::to_string(&draft).map_err(error)
+    }
+
+    /// Text for display, retaining the last correction and appending new CTC tokens.
+    #[wasm_bindgen(getter)]
+    pub fn preview(&self) -> Result<String, JsError> {
+        self.stream.proposal_text().map_err(error)
+    }
+
+    /// Replace the hypothesis using all accumulated encoder rows.
+    pub async fn correct(&mut self, width: usize) -> Result<String, JsError> {
+        let result = self
+            .stream
+            .decode_async(self.language.as_deref(), self.mode, width)
+            .await
+            .map_err(error)?;
+        serde_json::to_string(&result).map_err(error)
+    }
+
+    /// Consume the session and re-encode the original utterance with full context.
+    pub async fn finish(self, width: usize) -> Result<String, JsError> {
+        let result = self
+            .stream
+            .finalize_async(&self.pcm, self.language.as_deref(), self.mode, width)
+            .await
+            .map_err(error)?;
+        serde_json::to_string(&result).map_err(error)
     }
 }

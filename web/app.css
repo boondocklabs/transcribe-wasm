@@ -115,3 +115,8 @@ h2{font-size:18px}textarea{font-size:15px}.meta,footer{font-size:12px}
 
 .cache{margin-top:16px;font-size:13px;color:#625f74;gap:8px}
 #clearCache{color:var(--purple);white-space:nowrap;padding:8px 0}
+
+#preview{margin-top:14px;color:#6944bb;line-height:1.55;overflow-wrap:anywhere}
+#preview::before{content:"Draft";display:inline-block;margin-right:10px;font-size:12px;font-weight:650;letter-spacing:.04em;text-transform:uppercase}
+#preview.corrected{color:#175952}
+#preview.corrected::before{content:"Revised"}
