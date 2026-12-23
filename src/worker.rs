@@ -51,6 +51,7 @@ fn send(value: Value) {
 }
 
 struct Utterance {
+    proposal: Vec<u32>,
     segment: Segment,
     language: Option<String>,
     clean: Option<bool>,
@@ -77,8 +78,13 @@ struct Stream {
 
 impl Stream {
     fn enqueue(&mut self, segment: Segment) {
-        self.preview = None;
+        let proposal = self
+            .preview
+            .take()
+            .map(|p| p.draft.proposal_ids().to_vec())
+            .unwrap_or_default();
         self.queue.push_back(Utterance {
+            proposal,
             segment,
             language: self.language.clone(),
             clean: self.clean,
@@ -297,9 +303,15 @@ impl SpeechWorker {
         }
         .await;
         self.busy.set(false);
-        if current()
-            && let Some(s) = self.stream.borrow_mut().as_mut()
-        {
+        if let Some(s) = self.stream.borrow_mut().as_mut().filter(|s| s.id == id) {
+            // Only one preview can be in flight. If VAD sealed the segment
+            // during GPU readback, it is the oldest item in the empty-at-start queue.
+            if let Some(sealed) = s.queue.front_mut() {
+                if result.is_ok() {
+                    sealed.proposal = state.draft.proposal_ids().to_vec();
+                }
+                return true;
+            }
             match result {
                 Ok(()) => s.preview = Some(state),
                 Err(e) => {
@@ -319,6 +331,7 @@ impl SpeechWorker {
             let (
                 id,
                 Utterance {
+                    proposal,
                     segment,
                     language,
                     clean,
@@ -338,7 +351,7 @@ impl SpeechWorker {
             self.busy.set(true);
             send(json!({"id":id,"decoding":true}));
             let end = segment.start + segment.pcm.len();
-            let result = self.decode(&segment.pcm, language, clean).await;
+            let result = self.decode(&segment.pcm, language, clean, &proposal).await;
             self.busy.set(false);
             if let Err(e) = &result {
                 let reason = message(e.clone()).to_ascii_lowercase();
@@ -367,8 +380,11 @@ impl SpeechWorker {
         pcm: &[f32],
         language: Option<String>,
         clean: Option<bool>,
+        proposal: &[u32],
     ) -> Result<Value, JsValue> {
-        let result = self.decode_once(pcm, language.clone(), clean).await?;
+        let result = self
+            .decode_once(pcm, language.clone(), clean, proposal)
+            .await?;
         if !result["text"]
             .as_str()
             .is_some_and(crate::repetition::stuck)
@@ -377,7 +393,7 @@ impl SpeechWorker {
         }
         // Retry once with a different prompt, retaining the selected language.
         let retry = self
-            .decode_once(pcm, language, Some(!clean.unwrap_or(false)))
+            .decode_once(pcm, language, Some(!clean.unwrap_or(false)), &[])
             .await?;
         if retry["text"]
             .as_str()
@@ -393,10 +409,14 @@ impl SpeechWorker {
         pcm: &[f32],
         language: Option<String>,
         clean: Option<bool>,
+        proposal: &[u32],
     ) -> Result<Value, JsValue> {
         let model = self.model()?;
-        match model.transcribe_timed(pcm, language.clone(), clean).await {
-            Ok(text) => Ok(serde_json::from_str(&text).map_err(crate::error)?),
+        match model
+            .timed_proposal(pcm, language.as_deref(), crate::mode(clean), proposal, 4)
+            .await
+        {
+            Ok(timed) => Ok(timed),
             Err(e) => {
                 let err = JsValue::from(e);
                 if !get(&err, "message")

@@ -104,6 +104,7 @@ impl Transcriber {
         clean: Option<bool>,
     ) -> Result<DraftSession, JsError> {
         Ok(DraftSession {
+            model: Transcriber(self.0.clone()),
             stream: self.0.shared_draft_stream(chunk_ms).map_err(error)?,
             pcm: Vec::new(),
             language,
@@ -133,7 +134,30 @@ impl Transcriber {
     ) -> Result<String, JsError> {
         self.transcribe(&wav(bytes)?, language, clean).await
     }
-
+}
+impl Transcriber {
+    async fn timed_proposal(
+        &self,
+        pcm: &[f32],
+        language: Option<&str>,
+        mode: TranscriptMode,
+        proposal: &[u32],
+        width: usize,
+    ) -> Result<serde_json::Value, JsError> {
+        let (timed, verified) = self
+            .0
+            .transcribe_timed_with_draft_async(pcm, language, mode, proposal, width)
+            .await
+            .map_err(error)?;
+        let mut output = serde_json::to_value(timed).map_err(error)?;
+        if let Some(v) = verified {
+            output["verification"] = serde_json::json!({"width":width,"passes":v.passes,"accepted":v.accepted,"proposed":v.proposed,"decoder_ms":v.decoder_ms});
+        }
+        Ok(output)
+    }
+}
+#[wasm_bindgen]
+impl Transcriber {
     /// Return JSON containing text and word times in seconds.
     #[wasm_bindgen(js_name = transcribeTimed)]
     pub async fn transcribe_timed(
@@ -160,6 +184,7 @@ fn mode(clean: Option<bool>) -> TranscriptMode {
 
 #[wasm_bindgen]
 pub struct DraftSession {
+    model: Transcriber,
     stream: SharedDraftStream,
     pcm: Vec<f32>,
     language: Option<String>,
@@ -189,6 +214,22 @@ impl DraftSession {
             .await
             .map_err(error)?;
         serde_json::to_string(&result).map_err(error)
+    }
+
+    /// Verify the latest proposal and align only the final words.
+    #[wasm_bindgen(js_name=finishTimed)]
+    pub async fn finish_timed(self, width: usize) -> Result<String, JsError> {
+        let result = self
+            .model
+            .timed_proposal(
+                &self.pcm,
+                self.language.as_deref(),
+                self.mode,
+                self.stream.proposal_ids(),
+                width,
+            )
+            .await?;
+        Ok(result.to_string())
     }
 
     /// Consume the session and re-encode the original utterance with full context.

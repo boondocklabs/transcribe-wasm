@@ -25,8 +25,12 @@ Earshot starts an utterance with buffered pre-roll. The worker feeds
 four chunks it runs the upper encoder on the accumulated rows and verifies
 up to four tokens per decoder pass. The preview can change anywhere.
 New tokens extend the latest revision. Pending endpoint work takes priority
-over previews. The final transcript uses the original full-context decode
-on the VAD-trimmed samples, with word times when supported. Only final
+over previews. At the endpoint the worker snapshots the last correction plus new CTC
+tokens. One full-context pass over VAD-trimmed PCM supplies the original
+encoder features for both verification and alignment. The decoder checks
+up to four proposed tokens per call and corrects mismatches. The timing
+heads align the verified words. Empty proposals, repetition retries and
+text-only models retain the ordinary final decoder. Only final
 text enters the editable transcript, copy and download.
 
 The worker's ready event includes `draftBlock` or null. Preview events
@@ -268,6 +272,14 @@ if (model.draftBlock !== undefined) {
 Await calls in order. Use full chunks except for an optional short last
 chunk. The session retains up to 35 s of PCM for full-context finalization.
 `finish` consumes the session. Call `free()` instead if cancelling.
+For alignment-enabled GGUFs use `await stream.finishTimed(4)` in place
+of `finish(4)` to get the same JSON format as `transcribeTimed`, plus
+`verification` when a proposal was used. This field is also included in
+the live segment event. It contains the verification width, decoder passes,
+accepted and proposed token counts, and decoder time in milliseconds.
+GPU readbacks may include work submitted earlier. Use wall-clock time around
+the full call to compare endpoint latency.
+
 Width zero selects greedy decoding. For models without a draft head,
 use the ordinary transcription methods above.
 
