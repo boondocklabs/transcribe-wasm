@@ -9,11 +9,12 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = ["webgpu"]
-webgpu = ["burn-gguf/online"]
+webgpu = ["burn-gguf/webgpu"]
+online = ["webgpu", "burn-gguf/online"]
 
 [dependencies]
 anyhow = "1"
-burn-gguf = { path = "../burn-gguf-ctc-cpu", default-features = false, features = ["speech"] }
+burn-gguf = { git = "https://github.com/boondocklabs/burn-gguf", rev = "c65c91a283a370ca0b2b35c8496f2be4483f1515", default-features = false, features = ["speech"] }
 wasm-bindgen = "=0.2.129"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
@@ -30,9 +31,9 @@ strip = "symbols"
 panic = "abort"
 
 [patch."https://github.com/tracel-ai/cubecl"]
-cubecl = { path = "../burn-gguf-ctc-cpu/vendor/cubecl" }
-cubecl-runtime = { path = "../burn-gguf-ctc-cpu/vendor/cubecl-runtime" }
-cubecl-wgpu = { path = "../burn-gguf-ctc-cpu/vendor/cubecl-wgpu" }
+cubecl = { git = "https://github.com/boondocklabs/burn-gguf", rev = "c65c91a283a370ca0b2b35c8496f2be4483f1515" }
+cubecl-runtime = { git = "https://github.com/boondocklabs/burn-gguf", rev = "c65c91a283a370ca0b2b35c8496f2be4483f1515" }
+cubecl-wgpu = { git = "https://github.com/boondocklabs/burn-gguf", rev = "c65c91a283a370ca0b2b35c8496f2be4483f1515" }
 
 [patch."https://github.com/tracel-ai/burn.git"]
-burn-dispatch = { path = "../burn-gguf-ctc-cpu/vendor/burn-dispatch" }
+burn-dispatch = { git = "https://github.com/boondocklabs/burn-gguf", rev = "c65c91a283a370ca0b2b35c8496f2be4483f1515" }

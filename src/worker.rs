@@ -50,6 +50,7 @@ fn send(value: Value) {
     post(&JSON::parse(&value.to_string()).expect("serialized worker event"));
 }
 
+#[cfg(feature = "online")]
 fn comparison_limit(data: &JsValue, online: bool) -> usize {
     if !online {
         return 0;
@@ -71,15 +72,19 @@ const CHUNK: usize = 320 * 16;
 struct Preview {
     draft: crate::SharedDraftStream,
     consumed: usize,
+    #[cfg(feature = "online")]
     shadow: Option<crate::SharedDraftStream>,
+    #[cfg(feature = "online")]
     generation: u32,
 }
 struct Stream {
     preview: Option<Preview>,
     previews_enabled: bool,
-    #[cfg(feature = "webgpu")]
+    #[cfg(feature = "online")]
     adapter: Option<burn_gguf::model::transcribe::Adapter>,
+    #[cfg(feature = "online")]
     compare: usize,
+    #[cfg(feature = "online")]
     generation: u32,
     id: u32,
     pause: u32,
@@ -182,9 +187,9 @@ impl SpeechWorker {
                 Transcriber::new(gguf)?
             };
             let block = model.draft_block();
-            #[cfg(feature = "webgpu")]
+            #[cfg(feature = "online")]
             let supports = model.0.supports_online();
-            #[cfg(not(feature = "webgpu"))]
+            #[cfg(not(feature = "online"))]
             let supports = false;
             self.model.replace(Some(Rc::new(model)));
             return Ok(json!({"ready":true,"draftBlock":block,"online":supports}));
@@ -205,17 +210,20 @@ impl SpeechWorker {
         let mut slot = self.stream.borrow_mut();
         if action == "start" {
             let previews_enabled = self.model()?.draft_block().is_some();
+            #[cfg(feature = "online")]
             let online = get(data, "online").as_bool().unwrap_or_default();
-            #[cfg(feature = "webgpu")]
+            #[cfg(feature = "online")]
             let online = online && self.model()?.0.supports_online();
             *slot = Some(Stream {
-                #[cfg(feature = "webgpu")]
+                #[cfg(feature = "online")]
                 adapter: if online {
                     Some(self.model()?.0.new_adapter().map_err(crate::error)?)
                 } else {
                     None
                 },
+                #[cfg(feature = "online")]
                 compare: comparison_limit(data, online),
+                #[cfg(feature = "online")]
                 generation: 0,
                 preview: None,
                 previews_enabled,
@@ -249,7 +257,7 @@ impl SpeechWorker {
                 if let Some(segment) = stream.audio.finish() {
                     stream.enqueue(segment);
                 }
-                #[cfg(feature = "webgpu")]
+                #[cfg(feature = "online")]
                 {
                     let online = get(data, "online").as_bool().unwrap_or_default();
                     let online = online && self.model()?.0.supports_online();
@@ -302,15 +310,18 @@ impl SpeechWorker {
                     let Ok(model) = self.model() else {
                         return false;
                     };
-                    let Ok(mut draft) = model.0.shared_draft_stream(CHUNK / 16) else {
+                    let Ok(draft) = model.0.shared_draft_stream(CHUNK / 16) else {
                         return false;
                     };
-                    #[cfg(feature = "webgpu")]
+                    #[cfg(feature = "online")]
+                    let mut draft = draft;
+                    #[cfg(feature = "online")]
                     if let Some(a) = &s.adapter {
                         if draft.attach_adapter(a).is_err() {
                             return false;
                         }
                     }
+                    #[cfg(feature = "online")]
                     let shadow = if s.compare > 0 {
                         model.0.shared_draft_stream(CHUNK / 16).ok()
                     } else {
@@ -319,7 +330,9 @@ impl SpeechWorker {
                     Preview {
                         draft,
                         consumed: 0,
+                        #[cfg(feature = "online")]
                         shadow,
+                        #[cfg(feature = "online")]
                         generation: s.generation,
                     }
                 }
@@ -336,6 +349,7 @@ impl SpeechWorker {
         let result = async {
             let before = state.draft.proposal_ids().len();
             let draft = state.draft.push_async(&pcm).await?;
+            #[cfg(feature = "online")]
             if let Some(shadow) = &mut state.shadow {
                 shadow.push_async(&pcm).await?;
             }
@@ -349,6 +363,7 @@ impl SpeechWorker {
                         .draft
                         .decode_async(language.as_deref(), crate::mode(clean), 4)
                         .await?;
+                    #[cfg(feature = "online")]
                     if let Some(shadow) = &mut state.shadow {
                         shadow
                             .decode_async(language.as_deref(), crate::mode(clean), 4)
@@ -432,11 +447,14 @@ impl SpeechWorker {
             if self.stream.borrow().as_ref().is_some_and(|s| s.id == id) {
                 let (mut event, ids) =
                     result.unwrap_or_else(|e| (json!({"error":message(e)}), vec![]));
+                #[cfg(feature = "online")]
                 let expected = event["text"].clone();
+                #[cfg(not(feature = "online"))]
+                drop(ids);
                 event["id"] = json!(id);
                 event["segment"] = json!([segment.start, end]);
                 send(event);
-                #[cfg(feature = "webgpu")]
+                #[cfg(feature = "online")]
                 if let Some(p) = preview
                     && !ids.is_empty()
                     && self

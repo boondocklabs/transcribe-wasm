@@ -852,6 +852,7 @@ dependencies = [
 [[package]]
 name = "burn-dispatch"
 version = "0.23.0-pre.3"
+source = "git+https://github.com/boondocklabs/burn-gguf?rev=c65c91a283a370ca0b2b35c8496f2be4483f1515#c65c91a283a370ca0b2b35c8496f2be4483f1515"
 dependencies = [
  "burn-autodiff",
  "burn-backend",
@@ -907,6 +908,7 @@ dependencies = [
 [[package]]
 name = "burn-gguf"
 version = "0.1.0"
+source = "git+https://github.com/boondocklabs/burn-gguf?rev=c65c91a283a370ca0b2b35c8496f2be4483f1515#c65c91a283a370ca0b2b35c8496f2be4483f1515"
 dependencies = [
  "anyhow",
  "burn",
@@ -1733,6 +1735,7 @@ dependencies = [
 [[package]]
 name = "cubecl"
 version = "0.12.0-pre.3"
+source = "git+https://github.com/boondocklabs/burn-gguf?rev=c65c91a283a370ca0b2b35c8496f2be4483f1515#c65c91a283a370ca0b2b35c8496f2be4483f1515"
 dependencies = [
  "cubecl-core",
  "cubecl-cpu",
@@ -2082,6 +2085,7 @@ dependencies = [
 [[package]]
 name = "cubecl-runtime"
 version = "0.12.0-pre.3"
+source = "git+https://github.com/boondocklabs/burn-gguf?rev=c65c91a283a370ca0b2b35c8496f2be4483f1515#c65c91a283a370ca0b2b35c8496f2be4483f1515"
 dependencies = [
  "bytemuck",
  "cfg-if",
@@ -2194,6 +2198,7 @@ dependencies = [
 [[package]]
 name = "cubecl-wgpu"
 version = "0.12.0-pre.3"
+source = "git+https://github.com/boondocklabs/burn-gguf?rev=c65c91a283a370ca0b2b35c8496f2be4483f1515#c65c91a283a370ca0b2b35c8496f2be4483f1515"
 dependencies = [
  "ash",
  "bytemuck",
@@ -3397,6 +3402,7 @@ dependencies = [
 [[package]]
 name = "gguf-rs"
 version = "0.1.8"
+source = "git+https://github.com/boondocklabs/burn-gguf?rev=c65c91a283a370ca0b2b35c8496f2be4483f1515#c65c91a283a370ca0b2b35c8496f2be4483f1515"
 dependencies = [
  "anyhow",
  "byteorder",

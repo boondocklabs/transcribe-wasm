@@ -8,9 +8,9 @@ by default. Open settings to switch to
 [Q8_0](https://boondocklabs.github.io/transcribe-wasm/nano-q8_0.gguf).
 Only the selected model is downloaded. Audio and transcripts stay on your device.
 
-This local `nano-wasm-draft` branch uses the sibling checkout
-`../burn-gguf-ctc-cpu` on the same branch, including its vendored Burn and
-CubeCL patches. Both checkouts are required. The public demo and public
+The `nano-wasm-draft` branch pins [Burn-GGUF](https://github.com/boondocklabs/burn-gguf/tree/nano-wasm-draft)
+and its vendored Burn and CubeCL patches to the same Git revision.
+Cargo fetches them automatically. The public demo and public
 Q4_K/Q8_0 checkpoints do not include this experimental drafting feature.
 
 ## Live CTC preview
@@ -60,6 +60,9 @@ tokens generated after switching, including when the draft runs out.
 
 ### Online draft adaptation
 
+Online training is excluded from the default build. For an experimental
+build, add `data-cargo-features="online"` to the worker link
+(`data-type="worker"`) in `web/index.html` and run `trunk build`.
 On WebGPU with a timed dual checkpoint, enable **Learn from final
 transcripts** in Settings. The option starts off. Turning it off or ending
 the mic session discards the adapter. No checkpoint is written. An update

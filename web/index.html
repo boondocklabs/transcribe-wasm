@@ -67,7 +67,7 @@
   <input id="file" type="file" accept=".gguf" hidden>
   <label>Processing<select id="backend"><option value="webgpu">WebGPU</option><option value="cpu">CPU</option></select></label>
   <label class="check"><input type="checkbox" id="clean">Clean up filler words</label>
-  <label class="check"><input type="checkbox" id="online">Learn from final transcripts (WebGPU, this mic session only)<span id="onlineState"></span></label>
+  <label class="check"><input type="checkbox" id="online" disabled>Learn from final transcripts (WebGPU, this mic session only)<span id="onlineState"></span></label>
   <label>Split after a pause of<select id="pauseMs">
     <option value="600">0.6 seconds</option><option value="1000" selected>1 second</option>
     <option value="1500">1.5 seconds</option><option value="2000">2 seconds</option>

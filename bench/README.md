@@ -2,6 +2,9 @@
 
 Run from the transcribe-wasm checkout on a machine with the unified Rust corpus available. Use the dual Q4_K checkpoint, with its original teacher and separate tuned 12-block prefix.
 
+Enable the optional [online worker feature](../README.md#online-draft-adaptation)
+before building. The default inference build excludes the benchmark API.
+
 ```sh
 trunk build
 mkdir -p target/eval

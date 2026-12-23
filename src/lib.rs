@@ -257,5 +257,5 @@ impl DraftSession {
     }
 }
 
-#[cfg(all(feature = "webgpu", target_arch = "wasm32"))]
+#[cfg(all(feature = "online", target_arch = "wasm32"))]
 mod online_eval;
