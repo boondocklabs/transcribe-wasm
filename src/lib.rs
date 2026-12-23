@@ -151,7 +151,18 @@ impl Transcriber {
             .map_err(error)?;
         let mut output = serde_json::to_value(timed).map_err(error)?;
         if let Some(v) = verified {
-            output["verification"] = serde_json::json!({"width":width,"passes":v.passes,"accepted":v.accepted,"proposed":v.proposed,"decoder_ms":v.decoder_ms});
+            // Count distinct token positions separately from speculative work.
+            // A rejected batch may present the same candidate several times.
+            output["verification"] = serde_json::json!({
+                "draft_tokens": proposal.len(),
+                "final_tokens": v.ids.len(),
+                "ordered_matches": v.ordered_matches(proposal),
+                "width": width,
+                "passes": v.passes,
+                "accepted": v.accepted,
+                "proposed": v.proposed,
+                "decoder_ms": v.decoder_ms,
+            });
         }
         Ok(output)
     }

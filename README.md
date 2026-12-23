@@ -39,6 +39,15 @@ Replace the preview on each event and clear it on the segment result.
 A preview error disables previews for that capture session while keeping
 the ordinary endpoint path available.
 
+When the endpoint uses speculation, its `verification` object separates
+agreement from work. `draft_tokens` counts the candidate IDs at the endpoint.
+`ordered_matches` counts the longest common subsequence with the final IDs,
+including matches that the online verifier missed. It is computed only after
+decoding. `accepted / final_tokens` measures how much of the final output
+was supplied by verified candidates. `proposed` counts all candidate slots
+evaluated, including retries and positions beyond the first mismatch.
+Use `passes` and `decoder_ms` to assess decoder cost.
+
 ### Dual encoder checkpoint
 
 With the optional `cohere_asr_v2.ctc.encoder_block_count` field the worker
