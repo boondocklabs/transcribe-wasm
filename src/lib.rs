@@ -162,6 +162,9 @@ impl Transcriber {
                 "accepted": v.accepted,
                 "proposed": v.proposed,
                 "decoder_ms": v.decoder_ms,
+                "graph_passes": v.graph_passes,
+                "greedy_tail": v.greedy_tail,
+                "low_acceptance": v.low_acceptance,
             });
         }
         Ok(output)

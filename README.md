@@ -48,6 +48,16 @@ was supplied by verified candidates. `proposed` counts all candidate slots
 evaluated, including retries and positions beyond the first mismatch.
 Use `passes` and `decoder_ms` to assess decoder cost.
 
+Packed WebGPU models verify four candidates at a time with a captured
+five-row graph. Each replay reads back five predictions. The worker accepts
+the matching prefix, updates the draft position and overwrites rejected
+cache rows on the next pass. After at least four verification passes,
+an average below 0.75 accepted tokens per pass switches the rest of that
+decode to the captured greedy graph. The next utterance gets a fresh trial.
+`graph_passes` counts verification batches excluding prompt prefill,
+`low_acceptance` identifies a threshold exit, and `greedy_tail` counts
+tokens generated after switching, including when the draft runs out.
+
 ### Dual encoder checkpoint
 
 With the optional `cohere_asr_v2.ctc.encoder_block_count` field the worker
