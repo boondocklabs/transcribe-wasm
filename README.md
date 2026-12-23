@@ -35,6 +35,23 @@ Replace the preview on each event and clear it on the segment result.
 A preview error disables previews for that capture session while keeping
 the ordinary endpoint path available.
 
+### Dual encoder checkpoint
+
+With the optional `cohere_asr_v2.ctc.encoder_block_count` field the worker
+can use tuned lower blocks for live drafting while the endpoint pass and
+word alignment use the unchanged original encoder. The model must include
+both sets of lower weights. On this branch load the local file via Settings
+or start the server with
+
+```sh
+NANO_MODEL="$PWD/models/nano-dual-timed-q4_k.gguf" trunk serve
+```
+
+The local checkpoint is excluded from Git. Its lower encoder copies each
+occupy 100,869,120 bytes. The frontend, upper encoder, decoder and alignment
+heads are shared. The complete file is 389,800,928 bytes with Q4_K
+projections, Q8_0 vocabulary heads and floating-point auxiliary weights.
+
 ## Browser model cache
 
 The Rust loader checks Cache Storage for the selected model before making a
