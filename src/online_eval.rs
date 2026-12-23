@@ -1,12 +1,12 @@
 //! Paired, predict-before-update benchmark. Reference text never enters the model.
 use super::*;
-use burn_gguf::model::transcribe::Adapter;
-use serde_json::{Value, json};
+use burn_gguf::model::transcribe::{Adapter, AdapterConfig};
+use serde_json::json;
 
 #[wasm_bindgen]
 pub struct OnlineEval {
     model: Rc<TranscribeNano>,
-    adapter: Adapter,
+    adapters: Vec<Adapter>,
     index: usize,
 }
 
@@ -14,57 +14,99 @@ pub struct OnlineEval {
 impl OnlineEval {
     #[wasm_bindgen(constructor)]
     pub fn new(model: &Transcriber) -> Result<Self, JsError> {
-        Ok(Self {
-            adapter: model.0.new_adapter().map_err(error)?,
-            model: model.0.clone(),
-            index: 0,
-        })
+        Self::configured(model, &[AdapterConfig::default()])
+    }
+
+    /// Three independent runs paired with a shared frozen arm.
+    #[wasm_bindgen(js_name=compareVariants)]
+    pub fn compare_variants(model: &Transcriber) -> Result<Self, JsError> {
+        let base = AdapterConfig::default();
+        Self::configured(
+            model,
+            &[
+                AdapterConfig {
+                    head_rate: base.head_rate / 4.,
+                    encoder_rate: base.encoder_rate / 4.,
+                    ..base
+                },
+                AdapterConfig {
+                    frozen_kl: 1.,
+                    ..base
+                },
+                AdapterConfig {
+                    encoder_rate: 0.,
+                    ..base
+                },
+            ],
+        )
     }
 
     /// One presegmented LibriSpeech utterance, in 16 kHz mono float PCM.
     pub async fn score(&mut self, pcm: &[f32]) -> Result<String, JsError> {
-        let mut frozen = self.model.shared_draft_stream(320).map_err(error)?;
-        let mut online = self.model.shared_draft_stream(320).map_err(error)?;
-        online.attach_adapter(&self.adapter).map_err(error)?;
-        let mut raw = [String::new(), String::new()];
+        let count = self.adapters.len() + 1;
+        let mut streams = Vec::with_capacity(count);
+        let mut raw = vec![String::new(); count];
         let mode = TranscriptMode::Verbatim;
         let lang = Some("en");
-        for (i, chunk) in pcm.chunks(5120).enumerate() {
-            for (slot, draft) in [&mut frozen, &mut online].into_iter().enumerate() {
+        for (slot, text) in raw.iter_mut().enumerate() {
+            let mut draft = self.model.shared_draft_stream(320).map_err(error)?;
+            if slot > 0 {
+                draft
+                    .attach_adapter(&self.adapters[slot - 1])
+                    .map_err(error)?;
+            }
+            for (i, chunk) in pcm.chunks(5120).enumerate() {
                 let d = draft.push_async(chunk).await.map_err(error)?;
-                raw[slot] = d.text;
+                *text = d.text;
                 if (i + 1) % 4 == 0 && (i + 1) * 5120 < pcm.len() && !d.ids.is_empty() {
                     draft.decode_async(lang, mode, 4).await.map_err(error)?;
                 }
             }
+            streams.push(draft);
         }
-        let streams = [&frozen, &online];
-        let mut stats = [Value::Null, Value::Null];
-        let mut teacher = None;
+        let mut scores = Vec::with_capacity(count);
+        scores.resize_with(count, || None);
+        for k in 0..count {
+            let i = (self.index + k) % count;
+            let s = &streams[i];
+            scores[i] = Some(s.finalize_async(pcm, lang, mode, 4).await.map_err(error)?);
+        }
+        let teacher = &scores[0].as_ref().unwrap().ids;
         let mut same = true;
-        for k in 0..2 {
-            let i = (self.index + k) % 2;
-            let s = streams[i];
-            let v = s.finalize_async(pcm, lang, mode, 4).await.map_err(error)?;
-            stats[i] = json!({"raw":raw[i],"preview":s.proposal_text().map_err(error)?,"final":v.text,
+        let mut stats = Vec::with_capacity(count);
+        for (i, s) in streams.iter().enumerate() {
+            let v = scores[i].as_ref().unwrap();
+            same &= teacher == &v.ids;
+            stats.push(json!({"raw":raw[i],"preview":s.proposal_text().map_err(error)?,"final":v.text,
                 "accepted":v.accepted,"tokens":v.ids.len(),"matches":v.ordered_matches(s.proposal_ids()),
-                "raw_matches":v.ordered_matches(s.raw_ids()),"fallback":v.low_acceptance,"passes":v.passes});
-            if let Some(ids) = &teacher {
-                same = ids == &v.ids;
-            }
-            if i == 0 || teacher.is_none() {
-                teacher = Some(v.ids)
-            }
+                "raw_matches":v.ordered_matches(s.raw_ids()),"fallback":v.low_acceptance,"passes":v.passes}));
         }
-        let update = online
-            .adapt(&teacher.unwrap(), pcm.len())
-            .await
-            .map_err(error)?;
-        let metrics = update.map(|(a, m)| {
-            self.adapter = a;
-            m
-        });
+        let mut updates = vec![];
+        for (adapter, stream) in self.adapters.iter_mut().zip(&streams[1..]) {
+            let update = stream
+                .adapt_with_reference(teacher, pcm.len(), Some(&streams[0]))
+                .await
+                .map_err(error)?;
+            updates.push(update.map(|(next, m)| {
+                *adapter = next;
+                m
+            }));
+        }
         self.index += 1;
-        Ok(json!({"index":self.index,"pair":stats,"same":same,"update":metrics}).to_string())
+        Ok(json!({"index":self.index,"pair":stats,"same":same,"update":updates[0],"updates":updates}).to_string())
+    }
+}
+impl OnlineEval {
+    fn configured(model: &Transcriber, configs: &[AdapterConfig]) -> Result<Self, JsError> {
+        let adapters = configs
+            .iter()
+            .map(|&c| model.0.configured_adapter(c))
+            .collect::<anyhow::Result<Vec<_>>>()
+            .map_err(error)?;
+        Ok(Self {
+            model: model.0.clone(),
+            adapters,
+            index: 0,
+        })
     }
 }

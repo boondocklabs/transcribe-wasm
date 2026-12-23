@@ -28,7 +28,8 @@ try {
     const samples = new Int16Array(await (await get('audio.pcm')).arrayBuffer());
     if (manifest.reduce((n,c)=>n+c.samples,0) !== samples.length) throw Error('PCM length mismatch');
     const model = await Transcriber.webgpu(new Uint8Array(await (await get('model.gguf')).arrayBuffer()));
-    const run = new OnlineEval(model);
+    const run = new URL(self.location.href).searchParams.has('variants')
+        ? OnlineEval.compareVariants(model) : new OnlineEval(model);
     let start = 0;
     for (const clip of manifest) {
         const pcm = Float32Array.from(samples.subarray(start, start+clip.samples), x=>x/32768);

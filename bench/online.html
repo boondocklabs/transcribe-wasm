@@ -11,7 +11,9 @@ pre {line-height: 1.7;white-space:pre-wrap}
 <pre>Loading WebGPU…</pre>
 <a hidden download="scores.jsonl">Save per-utterance metrics</a>
 <script type="module">
-const worker = new Worker('./online.js', {type:'module'});
+const variants = new URL(location.href).searchParams.has('variants');
+const arms = variants ? ['Frozen','Quarter rate','KL regularized','Head only'] : ['Frozen','Online'];
+const worker = new Worker(variants ? './online.js?variants' : './online.js', {type:'module'});
 const bar = document.querySelector('progress');
 const output = document.querySelector('pre');
 const save = document.querySelector('a');
@@ -31,7 +33,7 @@ worker.onmessage = ({data})=>{
     bar.value=rows.length;
     const pct = x=>(100*x).toFixed(2)+'%';
     const words = rows.reduce((s,r)=>s+r.words,0);
-    output.textContent=rows.length+' / '+bar.max+' utterances\n\n'+['Frozen','Online'].map((name,i)=>{
+    output.textContent=rows.length+' / '+bar.max+' utterances\n\n'+arms.map((name,i)=>{
         const total = key=>rows.reduce((s,r)=>s+r.pair[i][key],0);
         return name+'   Raw WER '+pct(total('raw')/words)+'   Preview WER '+pct(total('preview')/words)
             +'   Accepted '+pct(total('accepted')/total('tokens'));

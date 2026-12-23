@@ -35,3 +35,56 @@ Compare paired differences within each 20-clip group. The optional paired bootst
 | Final errors | 24 | 24 |
 
 The extra 39 accepted tokens saved only eight passes. This measures one speaker in one order and does not demonstrate a throughput or accuracy benefit. The benchmark excludes live segmentation, microphone noise and any time spent recording speech.
+
+## Independent adaptation variants
+
+Use `online.html?variants` with the same staged inputs. The worker holds a single
+dual encoder checkpoint and three independent rank-8 adapters. Their random
+factors share the same seed and all output factors start at zero. Every arm
+receives the same samples, and final decoding order rotates. The worker scores
+all four arms before updating any of them. The frozen arm's final Nano tokens
+supply the targets for all three.
+
+| Arm | Encoder rate | CTC head rate | Extra loss |
+|---|---:|---:|---|
+| Frozen | 0 | 0 | None |
+| Quarter rate | 0.0005 | 0.01 | None |
+| KL regularized | 0.002 | 0.04 | Framewise KL from the frozen draft |
+| Head only | 0 | 0.04 | None |
+
+The original full LoRA comparison uses the single-adapter run at rates
+0.002 and 0.04 without regularization. This experiment varies one setting
+at a time. The KL term compares the frozen and adapted distributions over
+the full CTC vocabulary including blank, at temperature 1. Both CTC and KL
+are summed over frames and divided by the number of teacher tokens. The
+KL multiplier is 1. The frozen distribution is detached. Head-only tuning
+updates only the two LoRA factors at the CTC projection and skips all
+encoder checkpointing and backward work.
+
+The JSONL field `pair` is in table order. `updates` contains the three
+adaptation reports in the same order without frozen. `loss` is CTC alone
+and `penalty` is the weighted KL contribution. Both are measured before
+the update. Use `node bench/summary.mjs scores.jsonl variants.csv` to export
+per-clip counts. The columns raw, preview and final contain word edit counts,
+not percentages. The order of the clips matters for all three trajectories.
+
+### Speaker 4446 variant results
+
+[Per-utterance counts](results/4446-variants.csv). All three runs used one
+update per clip. The frozen arm reproduced the original per-clip scores on
+all 100 utterances. Every arm produced identical final token IDs, with
+24 final word errors across 1,420 reference words (1.69% WER).
+
+| Arm | Accepted / 2,058 | Raw errors | Preview errors | Passes | Mean update |
+|---|---:|---:|---:|---:|---:|
+| Frozen | 964 | 160 | 69 | 1,099 | — |
+| Original full LoRA (previous run) | 1,003 | 175 | 73 | 1,091 | 432 ms |
+| Quarter rate | 957 | 165 | 73 | 1,119 | 414 ms |
+| KL regularized | 987 | 170 | 71 | 1,088 | 417 ms |
+| Head only | 990 | 169 | 72 | 1,102 | 16 ms |
+
+Quarter rate gained one token on each of 13 clips but lost 20 tokens to
+an early switch to greedy on clip 85. Head-only tuning improved acceptance
+on 26 clips and tied on the rest. It still required three additional
+passes in aggregate. None of the adaptations reduced raw or preview WER
+on this speaker in this order. Decoder passes exclude training time.
