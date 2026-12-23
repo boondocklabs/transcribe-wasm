@@ -61,7 +61,6 @@ const CHUNK: usize = 320 * 16;
 struct Preview {
     draft: crate::SharedDraftStream,
     consumed: usize,
-    emitted: usize,
 }
 struct Stream {
     preview: Option<Preview>,
@@ -265,11 +264,7 @@ impl SpeechWorker {
                     let Ok(draft) = model.0.shared_draft_stream(CHUNK / 16) else {
                         return false;
                     };
-                    Preview {
-                        draft,
-                        consumed: 0,
-                        emitted: 0,
-                    }
+                    Preview { draft, consumed: 0 }
                 }
             };
             (s.id, state, pcm, s.language.clone(), s.clean)
@@ -282,11 +277,11 @@ impl SpeechWorker {
                 .is_some_and(|s| s.id == id && s.queue.is_empty() && !s.finished)
         };
         let result = async {
+            let before = state.draft.proposal_ids().len();
             let draft = state.draft.push_async(&pcm).await?;
             state.consumed += CHUNK;
             if current() && !draft.ids.is_empty() {
-                if draft.ids.len() != state.emitted {
-                    state.emitted = draft.ids.len();
+                if state.draft.proposal_ids().len() != before {
                     send(json!({"id":id,"preview":state.draft.proposal_text()?}));
                 }
                 if state.consumed.is_multiple_of(4 * CHUNK) {
